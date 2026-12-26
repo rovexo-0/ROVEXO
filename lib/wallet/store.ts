@@ -256,5 +256,6 @@ export async function recordWithdrawal(_input: {
   methodId: string;
   amount: number;
 }): Promise<WalletTransaction | null> {
+  void _input; // Intentional: withdrawals remain fail-closed and disabled.
   return null;
 }
