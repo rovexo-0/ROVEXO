@@ -76,6 +76,10 @@ export async function GET(request: Request) {
 
   if (parcelId) {
     labelQuery = labelQuery.eq("shipment_parcel_id", parcelId);
+  } else {
+    // Multi-parcel shipments can have several labels. The legacy single-label
+    // response resolves deterministically to parcel 1 when no parcel is asked for.
+    labelQuery = labelQuery.order("parcel_number", { ascending: true }).limit(1);
   }
 
   const { data: labelRow, error: labelError } = await labelQuery.maybeSingle();
