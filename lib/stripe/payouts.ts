@@ -123,7 +123,7 @@ export async function transferSalePayoutToConnect(input: {
         // This key is stored on the sale row at claim time, so a process retry
         // after Stripe success but before the database write returns the same
         // transfer instead of creating a second payout.
-        { idempotencyKey: claimedSale.payout_attempt_key },
+        { idempotencyKey: payoutAttemptKey },
       );
       transferId = transfer.id;
     } else if (process.env.NODE_ENV === "production") {
@@ -136,7 +136,7 @@ export async function transferSalePayoutToConnect(input: {
       "record_seller_payout_transfer_attempt",
       {
         p_sale_transaction_id: input.saleTransactionId,
-        p_attempt_key: claimedSale.payout_attempt_key,
+        p_attempt_key: payoutAttemptKey,
         p_transfer_id: transferId,
       },
     );
