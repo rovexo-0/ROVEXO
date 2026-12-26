@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { requireApiAdmin } from "@/lib/auth/session";
 import { z } from "zod";
 import { adminUpdateOrderStatus } from "@/lib/admin/queries";
-import type { OrderStatus } from "@/lib/orders/types";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -31,9 +30,9 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "A valid order status is required." }, { status: 400 });
     }
 
-    const ok = await adminUpdateOrderStatus(id, parsed.data.status);
+    const ok = await adminUpdateOrderStatus(id, parsed.data.status, auth.user.id);
     if (!ok) {
-      return NextResponse.json({ error: "Unable to update order." }, { status: 500 });
+      return NextResponse.json({ error: "Invalid order status transition or order not found." }, { status: 409 });
     }
 
     return NextResponse.json({ success: true });
