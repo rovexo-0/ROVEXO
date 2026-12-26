@@ -149,90 +149,55 @@ export async function appendMessage(input: {
     return { message: null, error: security.warning ?? "Message blocked by safety filters." };
   }
 
-  const supabase = await createClient();
-  const { data: conversation, error: conversationError } = await supabase
-    .from("conversations")
-    .select("buyer_id, seller_id, buyer_unread_count, seller_unread_count, buyer_blocked, seller_blocked")
-    .eq("id", input.conversationId)
-    .or(`buyer_id.eq.${input.senderId},seller_id.eq.${input.senderId}`)
-    .maybeSingle();
-
-  if (conversationError || !conversation) {
-    return { message: null, error: "Conversation not found." };
-  }
-
-  const isBuyer = conversation.buyer_id === input.senderId;
-  const isSeller = conversation.seller_id === input.senderId;
-  if (!isBuyer && !isSeller) {
-    return { message: null, error: "Conversation not found." };
-  }
-
-  const recipientBlocked = isBuyer ? conversation.seller_blocked : conversation.buyer_blocked;
-  if (recipientBlocked) {
-    return { message: null, error: "You cannot message this user." };
-  }
-
-  const senderRole = isBuyer ? "buyer" : "seller";
-  const { data, error } = await supabase
-    .from("messages")
-    .insert({
-      conversation_id: input.conversationId,
-      sender_id: input.senderId,
-      sender_role: senderRole,
-      content: input.content,
-      kind: input.kind ?? "text",
-      status: "sent",
-      reply_to_id: input.replyToId ?? null,
-      moderation_decision: security.result.decision,
-      moderation_warning: security.warning,
-      delivered_at: new Date().toISOString(),
-    })
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    return { message: null, error: "Unable to send message." };
-  }
-
-  await supabase
-    .from("conversations")
-    .update({
-      last_message: input.content,
-      last_message_at: new Date().toISOString(),
-      buyer_unread_count: isBuyer
-        ? conversation.buyer_unread_count
-        : conversation.buyer_unread_count + 1,
-      seller_unread_count: isBuyer
-        ? conversation.seller_unread_count + 1
-        : conversation.seller_unread_count,
-    })
-    .eq("id", input.conversationId);
-
-  const recipientId = isBuyer ? conversation.seller_id : conversation.buyer_id;
   const admin = createAdminClient();
-  const { data: recipientProfile } = await admin
-    .from("profiles")
-    .select("email")
-    .eq("id", recipientId)
-    .maybeSingle();
-
-  await dispatchNotification({
-    userId: recipientId,
-    type: "message",
-    title: "New message",
-    subtitle: input.content.slice(0, 120),
-    href: `/messages/${input.conversationId}`,
-    detail: buildAutoReplyWarning(security.warning) ?? undefined,
-    email: recipientProfile?.email
-      ? {
-          to: recipientProfile.email,
-          subject: "New ROVEXO message",
-          body: `${input.content.slice(0, 500)}\\n\\nOpen: /messages/${input.conversationId}`,
-        }
-      : undefined,
+  const { data, error } = await admin.rpc("append_message_atomic", {
+    p_conversation_id: input.conversationId,
+    p_sender_id: input.senderId,
+    p_content: input.content,
+    p_kind: input.kind ?? "text",
+    p_reply_to_id: input.replyToId ?? null,
+    p_moderation_decision: security.result.decision,
+    p_moderation_warning: security.warning,
   });
 
-  await supabase.from("messages").update({ status: "delivered" }).eq("id", data.id);
+  if (error || !data) {
+    return {
+      message: null,
+      error: error?.message.includes("blocked") || error?.message.includes("participant")
+        ? "You cannot message this user."
+        : "Unable to send message.",
+    };
+  }
+
+  const recipientId = data.sender_role === "buyer"
+    ? (await admin.from("conversations").select("seller_id").eq("id", input.conversationId).maybeSingle()).data?.seller_id
+    : (await admin.from("conversations").select("buyer_id").eq("id", input.conversationId).maybeSingle()).data?.buyer_id;
+
+  if (recipientId) {
+    const { data: recipientProfile } = await admin
+      .from("profiles")
+      .select("email")
+      .eq("id", recipientId)
+      .maybeSingle();
+
+    await dispatchNotification({
+      userId: recipientId,
+      type: "message",
+      title: "New message",
+      subtitle: input.content.slice(0, 120),
+      href: `/messages/${input.conversationId}`,
+      detail: buildAutoReplyWarning(security.warning) ?? undefined,
+      email: recipientProfile?.email
+        ? {
+            to: recipientProfile.email,
+            subject: "New ROVEXO message",
+            body: `${input.content.slice(0, 500)}\\n\\nOpen: /messages/${input.conversationId}`,
+          }
+        : undefined,
+    });
+  }
+
+  await admin.from("messages").update({ status: "delivered" }).eq("id", data.id);
 
   return {
     message: mapMessage({ ...data, status: "delivered" }),
