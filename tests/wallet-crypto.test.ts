@@ -46,11 +46,23 @@ describe("bank details column encryption", () => {
       delete process.env.BANK_DETAILS_ENCRYPTION_KEY;
     });
 
-    it("reports encryption as not configured and passes plaintext through", async () => {
+    it("reports encryption as not configured and passes plaintext through outside production", async () => {
       const { encryptSensitive, decryptSensitive, isBankEncryptionConfigured } = await loadModule();
       expect(isBankEncryptionConfigured()).toBe(false);
       expect(encryptSensitive("123456")).toBe("123456");
       expect(decryptSensitive("123456")).toBe("123456");
+    });
+
+    it("fails closed for encryption and legacy plaintext decryption in production", async () => {
+      const originalNodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      try {
+        const { encryptSensitive, decryptSensitive } = await loadModule();
+        expect(() => encryptSensitive("123456")).toThrow("BANK_DETAILS_ENCRYPTION_KEY");
+        expect(() => decryptSensitive("123456")).toThrow("Unencrypted bank details");
+      } finally {
+        process.env.NODE_ENV = originalNodeEnv;
+      }
     });
   });
 });
