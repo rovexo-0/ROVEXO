@@ -80,15 +80,15 @@ describe("Module 02B — Settings + Wallet + Smart Notifications SSOT", () => {
     const withdrawApi = readSource("app/api/wallet/withdraw/route.ts");
 
     expect(hub).toContain('data-wallet-hub-version="v1.0-production"');
-    expect(hub).toContain("Available Balance");
-    expect(hub).toContain("Withdraw");
+    expect(hub).toContain("SELLER_WALLET_COPY.availableBalance");
+    expect(hub).toContain("SELLER_WALLET_COPY.withdrawFunds");
     expect(hub).toContain("Transactions");
     expect(hub).toContain("Annual Statements");
     expect(withdraw).toContain('data-wallet-withdraw-version="v2.0-02b"');
     expect(withdraw).toContain("Withdraw to Bank Account");
-    expect(withdrawApi).toContain("recordWithdrawal");
-    expect(withdrawApi).toContain("emitSmartNotification");
-    expect(withdrawApi).toContain("NOTIFICATION_ROUTES");
+    expect(withdrawApi).toContain("Manual withdrawals are unavailable");
+    expect(withdrawApi).toContain("Stripe Connect onboarding");
+    expect(withdrawApi).toContain("status: 503");
   });
 
   it("locks monthly statements with chained balances and PDF export", () => {
