@@ -7,45 +7,10 @@ import { DELIVERED_RELEASE_HOURS } from "@/lib/commerce-engine/escrow-constants"
 /** @deprecated Use DELIVERED_RELEASE_HOURS from commerce-engine/escrow-constants (24h). */
 export const PENDING_HOLD_HOURS = DELIVERED_RELEASE_HOURS;
 
-function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
 /**
- * Single platform fee model: the seller receives the full item price. The only
- * fee on the platform is the buyer-paid Platform Fee (5.5%), returned here as
- * `platformFee` for order-level revenue reporting — it is never deducted from
- * the seller.
+ * Credits the seller's pending wallet balance and inserts its sale ledger row
+ * in one database transaction. The RPC serializes duplicate order fulfilment.
  */
-export function calculateSellerNetAmount(itemPrice: number): {
-  platformFee: number;
-  sellerAmount: number;
-} {
-  const platformFee = calculatePlatformFee(itemPrice);
-  const sellerAmount = roundMoney(itemPrice);
-  return { platformFee, sellerAmount };
-}
-
-async function ensureWallet(userId: string) {
-  const admin = createAdminClient();
-  let { data: wallet } = await admin
-    .from("wallets")
-    .select("id, pending_balance, available_balance")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (!wallet) {
-    const { data: created } = await admin
-      .from("wallets")
-      .insert({ user_id: userId })
-      .select("id, pending_balance, available_balance")
-      .single();
-    wallet = created;
-  }
-
-  return wallet;
-}
-
 export async function creditSellerForOrder(input: {
   orderId: string;
   orderNumber: string;
@@ -55,52 +20,26 @@ export async function creditSellerForOrder(input: {
   itemPrice: number;
   stripePaymentIntentId?: string | null;
 }): Promise<void> {
-  const admin = createAdminClient();
-  const { data: existing } = await admin
-    .from("wallet_transactions")
-    .select("id")
-    .eq("user_id", input.sellerId)
-    .eq("order_number", input.orderNumber)
-    .eq("type", "sale")
-    .maybeSingle();
-
-  if (existing) {
-    return;
-  }
-
-  const wallet = await ensureWallet(input.sellerId);
-  if (!wallet) {
-    throw new Error(`Seller wallet unavailable for user ${input.sellerId}.`);
+  if (!Number.isFinite(input.itemPrice) || input.itemPrice <= 0) {
+    throw new Error("Invalid seller sale amount.");
   }
 
   const { sellerAmount } = calculateSellerNetAmount(input.itemPrice);
-  // Release timer is set by Commerce Engine when the order is delivered (+24h).
-  // Until then, settlement gates block payout regardless of this column.
-  const payoutAvailableAt: string | null = null;
-
-  await admin
-    .from("wallets")
-    .update({
-      pending_balance: roundMoney(Number(wallet.pending_balance) + sellerAmount),
-      ...(payoutAvailableAt ? { pending_available_at: payoutAvailableAt } : {}),
-    })
-    .eq("id", wallet.id);
-
   const piSuffix = input.stripePaymentIntentId ? `|pi:${input.stripePaymentIntentId}` : "";
-
-  await admin.from("wallet_transactions").insert({
-    wallet_id: wallet.id,
-    user_id: input.sellerId,
-    order_number: input.orderNumber,
-    product_title: input.productTitle,
-    product_image_url: input.productImageUrl,
-    amount: sellerAmount,
-    fee_amount: 0,
-    status: "pending",
-    type: "sale",
-    payout_available_at: payoutAvailableAt,
-    description: `order:${input.orderId}${piSuffix}`,
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("credit_seller_sale_atomic", {
+    p_seller_id: input.sellerId,
+    p_order_number: input.orderNumber,
+    p_product_title: input.productTitle,
+    p_product_image_url: input.productImageUrl,
+    p_amount: sellerAmount,
+    p_payout_available_at: null,
+    p_description: `order:${input.orderId}${piSuffix}`,
   });
+
+  if (error) {
+    throw new Error(`Unable to atomically credit seller wallet: ${error.message}`);
+  }
 }
 
 /**
