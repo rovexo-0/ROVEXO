@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CommerceEngine } from "@/lib/commerce-engine";
 import {
   estimateRefundArrival,
   formatRefundReference,
@@ -143,11 +144,37 @@ export async function syncOrderRefundFromStripe(input: {
   const admin = createAdminClient();
   const { data: order } = await admin
     .from("orders")
-    .select("id, stripe_refund_id, refund_status")
+    .select("id, order_number, buyer_id, seller_id, total, stripe_refund_id, refund_status")
     .eq("stripe_payment_intent_id", input.paymentIntentId)
     .maybeSingle();
 
   if (!order) return;
+
+  const previousStatus = (order.refund_status as OrderRefundStatus | null) ?? "none";
+  const nextStatus = mapStripeRefundStatus(input.stripeStatus);
+  const isFullRefund = Number(input.amount) >= Number(order.total) - 0.01;
+
+  // Seller funds are reversed only after Stripe confirms a full buyer refund.
+  // Partial refunds are held for an explicit allocation/reconciliation decision;
+  // never debit the seller's entire sale for a partial buyer refund.
+  if (nextStatus === "completed" && isFullRefund && previousStatus !== "completed") {
+    await CommerceEngine.refundSeller({
+      orderId: order.id,
+      sellerId: order.seller_id,
+      buyerId: order.buyer_id,
+      refundType: "full",
+      amount: Number(input.amount),
+      stripeRefundId: input.refundId,
+      reason: "stripe_refund_completed",
+    });
+  } else if (nextStatus === "completed" && !isFullRefund) {
+    await CommerceEngine.holdForClaim({
+      orderId: order.id,
+      reason: "partial_refund_requires_seller_allocation_review",
+      claimType: "partial_refund",
+      correlationId: input.refundId,
+    });
+  }
 
   await applyOrderRefundLifecycle({
     orderId: order.id,
