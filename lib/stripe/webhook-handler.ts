@@ -12,6 +12,11 @@ import {
 import { recordPlatformAnalyticsEvent } from "@/lib/platform-analytics/events";
 import { syncConnectAccountFromStripe } from "@/lib/stripe/connect";
 import {
+  claimStripeWebhookEvent,
+  completeStripeWebhookEvent,
+  failStripeWebhookEvent,
+} from "@/lib/stripe/webhook-idempotency";
+import {
   reverseFailedStripeTransfer,
   syncStripeRefundFromCharge,
 } from "@/lib/stripe/webhook-sync";
@@ -234,14 +239,35 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
 }
 
 export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<void> {
+  const claimed = await claimStripeWebhookEvent(event.id, event.type);
+  if (!claimed) {
+    logStripeWebhookEvent("Duplicate or in-flight event ignored", {
+      eventId: event.id,
+      eventType: event.type,
+    });
+    return;
+  }
+
   try {
     await processStripeWebhookEvent(event);
+    await completeStripeWebhookEvent(event.id);
     logStripeWebhookEvent("Event processed", { eventId: event.id, eventType: event.type });
   } catch (error) {
     logPaymentError("Stripe webhook handler failed", error, {
       eventId: event.id,
       eventType: event.type,
     });
+    try {
+      await failStripeWebhookEvent(
+        event.id,
+        error instanceof Error ? error.message : "Unknown webhook processing error",
+      );
+    } catch (trackingError) {
+      logPaymentError("Unable to persist Stripe webhook failure state", trackingError, {
+        eventId: event.id,
+        eventType: event.type,
+      });
+    }
     throw error;
   }
 }
