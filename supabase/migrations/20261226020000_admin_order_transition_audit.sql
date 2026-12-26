@@ -17,6 +17,26 @@ alter table public.admin_order_status_audit enable row level security;
 revoke all on public.admin_order_status_audit from anon, authenticated;
 grant select, insert on public.admin_order_status_audit to service_role;
 
+create or replace function public.admin_order_status_audit_immutable()
+returns trigger
+language plpgsql
+set search_path = public
+as $
+begin
+  raise exception 'admin_order_status_audit is immutable';
+end;
+$;
+
+drop trigger if exists admin_order_status_audit_no_update on public.admin_order_status_audit;
+create trigger admin_order_status_audit_no_update
+  before update on public.admin_order_status_audit
+  for each row execute function public.admin_order_status_audit_immutable();
+
+drop trigger if exists admin_order_status_audit_no_delete on public.admin_order_status_audit;
+create trigger admin_order_status_audit_no_delete
+  before delete on public.admin_order_status_audit
+  for each row execute function public.admin_order_status_audit_immutable();
+
 create or replace function public.admin_transition_order_status(
   p_order_id uuid,
   p_actor_id uuid,
