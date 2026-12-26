@@ -155,6 +155,7 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     amount,
     connectAccountId,
     force: !requireTimer,
+    releaseReason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
   });
 
   if (!result.success) {
