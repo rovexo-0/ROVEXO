@@ -238,6 +238,9 @@ export async function holdForClaim(input: {
       "[commerce-engine] holdForClaim threw",
       error instanceof Error ? error.message : String(error),
     );
+    // The caller must know that the escrow hold could not be persisted so
+    // the claim/refund workflow can retry instead of appearing successful.
+    throw error;
   }
 }
 
@@ -258,16 +261,20 @@ export async function releaseHoldForClaim(input: {
       .maybeSingle();
     if (!order) return;
 
-    const { data: completedPartialRefund } = await admin
+    const { data: unresolvedOrCompletedRefund, error: refundLookupError } = await admin
       .from("refund_events")
       .select("id")
       .eq("order_id", order.id)
       .in("refund_type", ["partial", "full"])
-      .eq("status", "completed")
+      .in("status", ["pending", "processing", "completed"])
       .limit(1)
       .maybeSingle();
 
-    if (completedPartialRefund) {
+    if (refundLookupError) {
+      throw new Error(`Unable to verify refund state before releasing escrow: ${refundLookupError.message}`);
+    }
+
+    if (unresolvedOrCompletedRefund) {
       await recordEscrowEvent({
         orderId: input.orderId,
         sellerId: order.seller_id,
@@ -285,7 +292,7 @@ export async function releaseHoldForClaim(input: {
       ? new Date(new Date(deliveredAtIso).getTime() + DELIVERED_RELEASE_HOURS * 3600_000).toISOString()
       : new Date().toISOString();
 
-    await admin
+    const { error: payoutReleaseError } = await admin
       .from("wallet_transactions")
       .update({ payout_available_at: releaseAt, payout_hold: false })
       .eq("order_number", order.order_number)
@@ -293,6 +300,10 @@ export async function releaseHoldForClaim(input: {
       .eq("type", "sale")
       .eq("status", "pending")
       .is("stripe_transfer_id", null);
+
+    if (payoutReleaseError) {
+      throw new Error(`Unable to release seller payout hold: ${payoutReleaseError.message}`);
+    }
 
     await recordEscrowEvent({
       orderId: input.orderId,
@@ -316,5 +327,6 @@ export async function releaseHoldForClaim(input: {
       "[commerce-engine] releaseHoldForClaim threw",
       error instanceof Error ? error.message : String(error),
     );
+    throw error;
   }
 }
