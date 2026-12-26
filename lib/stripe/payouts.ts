@@ -87,7 +87,7 @@ export async function transferSalePayoutToConnect(input: {
     };
   }
 
-  const payoutAttemptKey = payoutAttemptKey;
+  const payoutAttemptKey = claimedSale.payout_attempt_key;
   if (!payoutAttemptKey) {
     await admin.rpc("release_seller_payout_claim", {
       p_sale_transaction_id: input.saleTransactionId,
