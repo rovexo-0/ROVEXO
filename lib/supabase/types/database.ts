@@ -3303,6 +3303,76 @@ export type Database = {
           },
         ]
       }
+      refund_events: {
+        Row: {
+          amount: number
+          buyer_id: string | null
+          created_at: string
+          currency: string
+          id: string
+          metadata: Json
+          order_id: string
+          reason: string | null
+          correlation_id: string | null
+          refund_type: string
+          seller_id: string | null
+          status: string
+          stripe_refund_id: string | null
+        }
+        Insert: {
+          amount?: number
+          buyer_id?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          metadata?: Json
+          order_id: string
+          reason?: string | null
+          correlation_id?: string | null
+          refund_type?: string
+          seller_id?: string | null
+          status?: string
+          stripe_refund_id?: string | null
+        }
+        Update: {
+          amount?: number
+          buyer_id?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          metadata?: Json
+          order_id?: string
+          reason?: string | null
+          correlation_id?: string | null
+          refund_type?: string
+          seller_id?: string | null
+          status?: string
+          stripe_refund_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "refund_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "refund_events_buyer_id_fkey"
+            columns: ["buyer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "refund_events_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       reviews: {
         Row: {
           comment: string | null
