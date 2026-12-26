@@ -10,10 +10,13 @@ function webhookRpcClient(): WebhookRpcClient {
 }
 
 /**
- * Atomically claims a Stripe event. A processed event or an event currently
- * being handled is ignored; failed or abandoned (5+ minute) claims can retry.
+ * Atomically claims a Stripe event and returns a fencing token. A processed
+ * event or active claim is ignored; failed or abandoned claims can retry.
  */
-export async function claimStripeWebhookEvent(eventId: string, eventType: string): Promise<boolean> {
+export async function claimStripeWebhookEvent(
+  eventId: string,
+  eventType: string,
+): Promise<string | null> {
   const { data, error } = await webhookRpcClient().rpc("claim_stripe_webhook_event", {
     p_event_id: eventId,
     p_event_type: eventType,
@@ -23,26 +26,41 @@ export async function claimStripeWebhookEvent(eventId: string, eventType: string
     throw new Error(`Unable to claim Stripe webhook event: ${error.message}`);
   }
 
-  return data === true;
+  return typeof data === "string" ? data : null;
 }
 
-export async function completeStripeWebhookEvent(eventId: string): Promise<void> {
-  const { error } = await webhookRpcClient().rpc("complete_stripe_webhook_event", {
+export async function completeStripeWebhookEvent(
+  eventId: string,
+  claimToken: string,
+): Promise<void> {
+  const { data, error } = await webhookRpcClient().rpc("complete_stripe_webhook_event", {
     p_event_id: eventId,
+    p_claim_token: claimToken,
   });
 
   if (error) {
     throw new Error(`Unable to complete Stripe webhook event: ${error.message}`);
   }
+  if (data !== true) {
+    throw new Error("Stripe webhook claim expired before completion.");
+  }
 }
 
-export async function failStripeWebhookEvent(eventId: string, errorMessage: string): Promise<void> {
-  const { error } = await webhookRpcClient().rpc("fail_stripe_webhook_event", {
+export async function failStripeWebhookEvent(
+  eventId: string,
+  claimToken: string,
+  errorMessage: string,
+): Promise<void> {
+  const { data, error } = await webhookRpcClient().rpc("fail_stripe_webhook_event", {
     p_event_id: eventId,
+    p_claim_token: claimToken,
     p_error: errorMessage.slice(0, 1000),
   });
 
   if (error) {
     throw new Error(`Unable to mark Stripe webhook event failed: ${error.message}`);
+  }
+  if (data !== true) {
+    throw new Error("Stripe webhook claim expired before failure state could be recorded.");
   }
 }
