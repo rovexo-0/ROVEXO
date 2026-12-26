@@ -251,6 +251,7 @@ declare
 begin
   if nullif(trim(p_stripe_transfer_id), '') is null
      or p_order_id is null
+     or p_release_reason is null
      or p_release_reason not in ('delivered_plus_24h', 'buyer_confirmed') then
     raise exception 'Stripe transfer, order and valid release reason are required';
   end if;
