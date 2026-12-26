@@ -22,6 +22,7 @@ export async function transferSalePayoutToConnect(input: {
   amount: number;
   connectAccountId: string;
   force?: boolean;
+  releaseReason: "delivered_plus_24h" | "buyer_confirmed";
 }): Promise<TransferSalePayoutResult> {
   const admin = createAdminClient();
   const { data: saleTx, error: saleReadError } = await admin
@@ -123,6 +124,8 @@ export async function transferSalePayoutToConnect(input: {
       p_sale_transaction_id: input.saleTransactionId,
       p_claim_token: claimToken,
       p_stripe_transfer_id: transferId,
+      p_order_id: input.orderId,
+      p_release_reason: input.releaseReason,
     });
 
     if (completionError || completed !== true) {
@@ -235,6 +238,7 @@ export async function processAutomaticSellerPayouts(): Promise<number> {
       orderNumber: sale.order_number ?? orderId,
       amount: Number(sale.amount),
       connectAccountId,
+      releaseReason: "delivered_plus_24h",
     });
     if (result.success) transferred += 1;
   }
