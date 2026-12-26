@@ -12,6 +12,10 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * The buyer pays the platform fee separately. Sellers receive the full item
+ * price; the 5.5% platform fee is not deducted from seller proceeds.
+ */
 export function calculateSellerNetAmount(itemPrice: number): {
   platformFee: number;
   sellerAmount: number;
@@ -19,7 +23,7 @@ export function calculateSellerNetAmount(itemPrice: number): {
   const platformFee = calculatePlatformFee(itemPrice);
   return {
     platformFee,
-    sellerAmount: roundMoney(itemPrice - platformFee),
+    sellerAmount: roundMoney(itemPrice),
   };
 }
 
