@@ -75,7 +75,7 @@ begin
     when 'awaiting_shipment' then p_new_status in ('shipped', 'issue_open')
     when 'shipped' then p_new_status in ('delivered', 'issue_open')
     when 'delivered' then p_new_status in ('completed', 'issue_open')
-    when 'issue_open' then p_new_status in ('delivered', 'completed')
+    -- Disputes must be closed through the dedicated protection-case workflow.
     else false
   end;
 
