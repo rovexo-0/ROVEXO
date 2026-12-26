@@ -104,7 +104,7 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
 
   const { data: saleTx, error: saleError } = await admin
     .from("wallet_transactions")
-    .select("id, amount, status, stripe_transfer_id, payout_transfer_id, payout_attempt_key, stripe_transfer_reversed_amount")
+    .select("id, amount, status, stripe_transfer_id, payout_transfer_id, payout_attempt_key, payout_claim_token, stripe_transfer_reversed_amount")
     .eq("user_id", sellerId)
     .eq("order_number", order.order_number)
     .eq("type", "sale")
@@ -187,6 +187,28 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   }
 
   if (externalTransferId && saleTx.status !== "refunded") {
+    // Once the refund hold is set and the external transfer ID is durable,
+    // release any abandoned/active payout claim. The completion RPC also checks
+    // payout_hold, so the old worker cannot commit a payout after this point.
+    const { data: claimState, error: claimReadError } = await admin
+      .from("wallet_transactions")
+      .select("payout_claim_token")
+      .eq("id", saleTx.id)
+      .maybeSingle();
+
+    if (claimReadError) {
+      throw new Error("Unable to verify seller payout claim before refund.");
+    }
+    if (claimState?.payout_claim_token) {
+      const { error: releaseClaimError } = await admin.rpc("release_seller_payout_claim", {
+        p_sale_transaction_id: saleTx.id,
+        p_claim_token: claimState.payout_claim_token,
+      });
+      if (releaseClaimError) {
+        throw new Error("Unable to release in-flight seller payout claim for refund.");
+      }
+    }
+
     const isSyntheticTransfer = externalTransferId.startsWith("dev_transfer_");
     if (isSyntheticTransfer && process.env.NODE_ENV === "production") {
       throw new Error("Synthetic seller transfer IDs are not permitted in production.");
