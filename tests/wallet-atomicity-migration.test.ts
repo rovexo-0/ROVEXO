@@ -85,6 +85,7 @@ describe("wallet and Stripe Connect financial safety", () => {
   });
 
   it("does not release an escrow hold while a refund is pending, processing, or completed", () => {
+    expect(escrow).toContain('!["none", "failed"].includes(order.refund_status)');
     expect(escrow).toContain('.in("status", ["pending", "processing", "completed"])');
     expect(escrow).toContain("Unable to verify refund state before releasing escrow");
     expect(escrow).toContain("Unable to release seller payout hold");
