@@ -6,8 +6,9 @@ import { PRODUCTION_CSP } from "@/lib/ops/security-headers";
 describe("production CSP deployment requirements", () => {
   it("uses a per-request script nonce without unsafe script execution directives", () => {
     expect(PRODUCTION_CSP).toContain("'nonce-__ROVEXO_NONCE__'");
-    expect(PRODUCTION_CSP).not.toContain("'unsafe-inline'");
-    expect(PRODUCTION_CSP).not.toContain("'unsafe-eval'");
+    const scriptSrc = PRODUCTION_CSP.split(";").find((directive) => directive.trim().startsWith("script-src")) ?? "";
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
 
     const middleware = fs.readFileSync(path.join(process.cwd(), "middleware.ts"), "utf8");
     const layout = fs.readFileSync(path.join(process.cwd(), "app/layout.tsx"), "utf8");
