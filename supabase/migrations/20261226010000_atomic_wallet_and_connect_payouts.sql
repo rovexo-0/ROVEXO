@@ -265,12 +265,15 @@ grant execute on function public.complete_seller_payout(uuid, uuid, text) to ser
 grant execute on function public.release_seller_payout_claim(uuid, uuid) to service_role;
 grant execute on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) to service_role;
 
-create or replace function public.refund_seller_sale_atomic(
+drop function if exists public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric);
+
+create function public.refund_seller_sale_atomic(
   p_order_id uuid,
   p_seller_id uuid,
   p_order_number text,
   p_product_title text,
-  p_amount numeric
+  p_amount numeric,
+  p_stripe_amount_reversed numeric
 )
 returns boolean
 language plpgsql
@@ -342,10 +345,35 @@ begin
        set available_balance = available_balance - v_sale.amount,
            updated_at = now()
      where id = v_wallet.id;
-  elsif v_sale.status = 'completed' and v_sale.stripe_transfer_id is not null then
-    -- Stripe transfer reversal is a separate external operation. Do not mutate
-    -- balances here; retain the transfer id for reconciliation.
-    null;
+  elsif v_sale.status in ('completed', 'failed') and v_sale.stripe_transfer_id is not null then
+    -- The caller must first reverse the outstanding Stripe transfer. Reconcile
+    -- any webhook-credited amount and consume the full seller liability in this
+    -- transaction so webhook ordering cannot double-credit the wallet.
+    if p_stripe_amount_reversed is null
+       or round(p_stripe_amount_reversed, 2) < v_sale.amount then
+      raise exception 'Stripe transfer must be fully reversed before seller refund';
+    end if;
+
+    v_amount := least(round(p_stripe_amount_reversed, 2), v_sale.amount);
+    if v_wallet.pending_balance + greatest(
+      0, v_amount - coalesce(v_sale.stripe_transfer_reversed_amount, 0)
+    ) < v_sale.amount then
+      raise exception 'Pending balance is insufficient to reconcile reversed transfer';
+    end if;
+
+    update public.wallets
+       set pending_balance = pending_balance
+         + greatest(0, v_amount - coalesce(v_sale.stripe_transfer_reversed_amount, 0))
+         - v_sale.amount,
+           updated_at = now()
+     where id = v_wallet.id;
+
+    update public.wallet_transactions
+       set stripe_transfer_reversed_amount = greatest(
+         coalesce(stripe_transfer_reversed_amount, 0),
+         v_amount
+       )
+     where id = v_sale.id;
   elsif v_sale.status = 'refunded' then
     return true;
   else
@@ -371,8 +399,8 @@ begin
 end;
 $$;
 
-revoke all on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) from public, anon, authenticated;
-grant execute on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) to service_role;
+revoke all on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric, numeric) from public, anon, authenticated;
+grant execute on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric, numeric) to service_role;
 
 drop function if exists public.restore_reversed_seller_transfer_atomic(text);
 
