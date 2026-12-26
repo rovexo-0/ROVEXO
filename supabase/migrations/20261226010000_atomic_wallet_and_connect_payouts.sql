@@ -555,7 +555,8 @@ begin
     raise exception 'Seller wallet not found';
   end if;
 
-  if v_sale.status = 'pending' and v_sale.stripe_transfer_id is null then
+  if v_sale.status = 'pending' and v_sale.stripe_transfer_id is null
+     and v_sale.payout_transfer_id is null then
     if v_wallet.pending_balance < v_sale.amount then
       raise exception 'Pending balance is insufficient for refund';
     end if;
@@ -563,6 +564,27 @@ begin
        set pending_balance = pending_balance - v_sale.amount,
            updated_at = now()
      where id = v_wallet.id;
+  elsif v_sale.status = 'pending' and v_sale.payout_transfer_id is not null then
+    -- Stripe transfer was created but the wallet completion transaction did
+    -- not commit. The sale remains in Pending, so reverse the external attempt
+    -- and debit the still-pending seller proceeds exactly once.
+    if p_stripe_amount_reversed is null
+       or round(p_stripe_amount_reversed, 2) < v_sale.amount then
+      raise exception 'In-flight Stripe payout must be fully reversed before seller refund';
+    end if;
+    if v_wallet.pending_balance < v_sale.amount then
+      raise exception 'Pending balance is insufficient for in-flight payout refund';
+    end if;
+    update public.wallets
+       set pending_balance = pending_balance - v_sale.amount,
+           updated_at = now()
+     where id = v_wallet.id;
+    update public.wallet_transactions
+       set stripe_transfer_reversed_amount = greatest(
+             coalesce(stripe_transfer_reversed_amount, 0),
+             least(round(p_stripe_amount_reversed, 2), v_sale.amount)
+           )
+     where id = v_sale.id;
   elsif v_sale.status = 'completed' and v_sale.stripe_transfer_id is null then
     if v_wallet.available_balance < v_sale.amount then
       raise exception 'Available balance is insufficient for refund';
@@ -606,6 +628,8 @@ begin
 
   update public.wallet_transactions
      set status = 'refunded',
+         payout_transfer_id = null,
+         payout_attempt_key = null,
          payout_claim_token = null,
          payout_claimed_at = null
    where id = v_sale.id;
