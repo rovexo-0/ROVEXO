@@ -11,6 +11,7 @@ const sales = readFileSync(resolve(process.cwd(), "lib/wallet/sales.ts"), "utf8"
 const store = readFileSync(resolve(process.cwd(), "lib/wallet/store.ts"), "utf8");
 const escrow = readFileSync(resolve(process.cwd(), "lib/commerce-engine/escrow.ts"), "utf8");
 const commerceLedger = readFileSync(resolve(process.cwd(), "lib/commerce-engine/ledger.ts"), "utf8");
+const settlement = readFileSync(resolve(process.cwd(), "lib/commerce-engine/settlement.ts"), "utf8");
 const withdrawalRoute = readFileSync(resolve(process.cwd(), "app/api/wallet/withdraw/route.ts"), "utf8");
 const refundSales = sales.slice(sales.indexOf("export async function refundSellerForOrder"));
 
@@ -74,6 +75,13 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(commerceLedger).toContain("Unable to verify duplicate escrow event");
     expect(commerceLedger).toContain("Unable to persist refund event");
     expect(commerceLedger).toContain("Unable to verify duplicate refund event");
+  });
+
+  it("fails closed when claim or refund state cannot be read before payout", () => {
+    expect(settlement).toContain("Unable to verify protection-case state before payout");
+    expect(settlement).toContain("Unable to verify refund state before payout");
+    expect(settlement).toContain("payout eligibility verification failed; sale skipped");
+    expect(settlement).toContain('["none", "failed"].includes(order.refund_status)');
   });
 
   it("does not release an escrow hold while a refund is pending, processing, or completed", () => {
