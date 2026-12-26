@@ -29,6 +29,21 @@ export async function claimStripeWebhookEvent(
   return typeof data === "string" ? data : null;
 }
 
+export async function renewStripeWebhookEvent(
+  eventId: string,
+  claimToken: string,
+): Promise<boolean> {
+  const { data, error } = await webhookRpcClient().rpc("renew_stripe_webhook_event", {
+    p_event_id: eventId,
+    p_claim_token: claimToken,
+  });
+
+  if (error) {
+    throw new Error(`Unable to renew Stripe webhook lease: ${error.message}`);
+  }
+  return data === true;
+}
+
 export async function completeStripeWebhookEvent(
   eventId: string,
   claimToken: string,
