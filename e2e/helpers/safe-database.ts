@@ -18,11 +18,19 @@ export function hasIsolatedE2EDatabase(): boolean {
 
   try {
     const hostname = new URL(rawUrl).hostname.toLowerCase();
-    const projectRef = hostname.endsWith(".supabase.co")
-      ? hostname.slice(0, -".supabase.co".length)
-      : process.env.ROVEXO_E2E_DATABASE_PROJECT_REF?.trim();
+    let projectRef: string | null = null;
 
-    return Boolean(projectRef && projectRef === expectedRef);
+    if (hostname.endsWith(".supabase.co")) {
+      projectRef = hostname.slice(0, -".supabase.co".length);
+    } else if (["localhost", "127.0.0.1", "::1"].includes(hostname)) {
+      // Local Supabase is accepted only with both explicit project-ref markers
+      // above, which still have to differ from the production project.
+      projectRef = expectedRef;
+    } else {
+      return false;
+    }
+
+    return projectRef === expectedRef;
   } catch {
     return false;
   }
