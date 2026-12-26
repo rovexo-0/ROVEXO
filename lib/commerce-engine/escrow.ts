@@ -258,6 +258,28 @@ export async function releaseHoldForClaim(input: {
       .maybeSingle();
     if (!order) return;
 
+    const { data: completedPartialRefund } = await admin
+      .from("refund_events")
+      .select("id")
+      .eq("order_id", order.id)
+      .eq("refund_type", "partial")
+      .eq("status", "completed")
+      .limit(1)
+      .maybeSingle();
+
+    if (completedPartialRefund) {
+      await recordEscrowEvent({
+        orderId: input.orderId,
+        sellerId: order.seller_id,
+        eventType: "payout_remains_on_hold",
+        fromState: "on_hold",
+        toState: "on_hold",
+        reason: "completed_partial_refund_requires_manual_seller_allocation",
+        correlationId: input.correlationId ?? null,
+      });
+      return;
+    }
+
     const deliveredAtIso = order.delivered_at ?? null;
     const releaseAt = deliveredAtIso
       ? new Date(new Date(deliveredAtIso).getTime() + DELIVERED_RELEASE_HOURS * 3600_000).toISOString()
