@@ -4571,6 +4571,7 @@ export type Database = {
       claim_stripe_webhook_event: { Args: { p_event_id: string; p_event_type: string }; Returns: string | null }
       complete_stripe_webhook_event: { Args: { p_claim_token: string; p_event_id: string }; Returns: boolean }
       fail_stripe_webhook_event: { Args: { p_claim_token: string; p_error: string; p_event_id: string }; Returns: boolean }
+      hold_seller_sale_for_refund: { Args: { p_order_number: string; p_seller_id: string }; Returns: boolean }
       claim_seller_payout: { Args: { p_sale_transaction_id: string }; Returns: string | null }
       complete_seller_payout: { Args: { p_claim_token: string; p_sale_transaction_id: string; p_stripe_transfer_id: string }; Returns: boolean }
       credit_seller_sale_atomic: { Args: { p_amount: number; p_description: string; p_order_number: string; p_payout_available_at: string | null; p_product_image_url: string; p_product_title: string; p_seller_id: string }; Returns: string }
