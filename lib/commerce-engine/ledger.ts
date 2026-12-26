@@ -36,7 +36,7 @@ export async function recordEscrowEvent(input: EscrowEventInput): Promise<string
         ignoreDuplicates: true,
       })
       .select("id")
-      .single();
+      .maybeSingle();
     if (error) {
       console.error("[commerce-engine] escrow event failed", error.message);
       return null;
