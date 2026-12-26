@@ -206,10 +206,19 @@ export async function appendMessage(input: {
     }
   }
 
-  await admin.from("messages").update({ status: "delivered" }).eq("id", data.id);
+  const { data: deliveredMessage, error: deliveryUpdateError } = await admin
+    .from("messages")
+    .update({ status: "delivered", delivered_at: new Date().toISOString() })
+    .eq("id", data.id)
+    .select("*")
+    .maybeSingle();
+
+  if (deliveryUpdateError) {
+    console.error("[messages] Unable to update delivery status.", deliveryUpdateError.message);
+  }
 
   return {
-    message: mapMessage({ ...data, status: "delivered" }),
+    message: mapMessage(deliveredMessage ?? data),
     warning: buildAutoReplyWarning(security.warning),
   };
 }
