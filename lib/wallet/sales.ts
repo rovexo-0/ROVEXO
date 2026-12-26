@@ -79,9 +79,8 @@ export async function holdSellerSaleForRefund(
   if (error) {
     throw new Error(`Unable to hold seller payout for refund: ${error.message}`);
   }
-  if (held !== true) {
-    throw new Error("Seller sale ledger entry was not found for refund hold.");
-  }
+  // No seller sale ledger means there are no pending seller funds to hold.
+  if (held === false) return;
 }
 
 export async function refundSellerForOrder(orderId: string, sellerId: string): Promise<void> {
