@@ -121,6 +121,10 @@ begin
     raise exception 'Seller and order number are required';
   end if;
 
+  -- Serialize wallet creation/crediting per seller, then serialize this
+  -- order's idempotent sale insert. Different first orders cannot race the
+  -- unique wallets.user_id constraint.
+  perform pg_advisory_xact_lock(hashtextextended(p_seller_id::text || ':wallet', 0));
   perform pg_advisory_xact_lock(hashtextextended(p_seller_id::text || ':' || p_order_number, 0));
 
   select id into v_wallet_id
