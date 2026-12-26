@@ -48,6 +48,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("Payout order does not match seller sale ledger");
     expect(payouts).toContain("p_order_id: input.orderId");
     expect(payouts).toContain("p_release_reason: input.releaseReason");
+    expect(payouts).toContain('import("@/lib/commerce-engine/settlement")');
+    expect(payouts).toContain("return releaseEligibleOrders()");
     expect(settlement).toContain('releaseReason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed"');
     expect(settlement).toContain("payout committed; secondary escrow analytics/audit action failed");
     expect(payouts).toContain('rpc("claim_seller_payout"');
