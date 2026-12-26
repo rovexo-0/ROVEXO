@@ -104,7 +104,6 @@ as $$
 declare
   v_wallet_id uuid;
   v_transaction_id uuid;
-  v_existing_amount numeric(12,2);
 begin
   if p_amount is null or p_amount <= 0 then
     raise exception 'Sale amount must be positive';
@@ -125,7 +124,7 @@ begin
     returning id into v_wallet_id;
   end if;
 
-  select id, amount into v_transaction_id, v_existing_amount
+  select id into v_transaction_id
     from public.wallet_transactions
    where user_id = p_seller_id
      and order_number = p_order_number
@@ -133,9 +132,9 @@ begin
    limit 1;
 
   if v_transaction_id is not null then
-    if v_existing_amount <> round(p_amount, 2) then
-      raise exception 'Existing seller sale ledger amount does not match the payment';
-    end if;
+    -- The existing sale ledger is authoritative for webhook retries, including
+    -- legacy rows created under the previous seller-fee calculation. Never
+    -- issue a second credit to "correct" an already-recorded sale automatically.
     return v_transaction_id;
   end if;
 
