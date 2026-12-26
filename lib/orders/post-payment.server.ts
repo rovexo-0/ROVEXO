@@ -47,6 +47,9 @@ type PaidOrderRow = {
   delivery_fee: number | null;
   delivery_carrier: string;
   shipping_address_id: string | null;
+  refund_status: string | null;
+  refunded_amount: number | null;
+  total: number;
   order_items: OrderItemRow[];
 };
 
