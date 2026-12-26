@@ -265,7 +265,7 @@ export async function releaseHoldForClaim(input: {
 
     await admin
       .from("wallet_transactions")
-      .update({ payout_available_at: releaseAt })
+      .update({ payout_available_at: releaseAt, payout_hold: false })
       .eq("order_number", order.order_number)
       .eq("user_id", order.seller_id)
       .eq("type", "sale")
