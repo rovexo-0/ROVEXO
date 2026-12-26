@@ -230,22 +230,29 @@ begin
 end;
 $$;
 
-create or replace function public.complete_seller_payout(
+drop function if exists public.complete_seller_payout(uuid, uuid, text);
+
+create function public.complete_seller_payout(
   p_sale_transaction_id uuid,
   p_claim_token uuid,
-  p_stripe_transfer_id text
+  p_stripe_transfer_id text,
+  p_order_id uuid,
+  p_release_reason text
 )
 returns boolean
 language plpgsql
 security definer
 set search_path = public
-as $$
+as $
 declare
   v_sale public.wallet_transactions%rowtype;
   v_pending numeric(12,2);
+  v_order public.orders%rowtype;
 begin
-  if nullif(trim(p_stripe_transfer_id), '') is null then
-    raise exception 'Stripe transfer id is required';
+  if nullif(trim(p_stripe_transfer_id), '') is null
+     or p_order_id is null
+     or p_release_reason not in ('delivered_plus_24h', 'buyer_confirmed') then
+    raise exception 'Stripe transfer, order and valid release reason are required';
   end if;
 
   select * into v_sale
@@ -253,16 +260,55 @@ begin
    where id = p_sale_transaction_id
    for update;
 
-  if not found then
+  if not found or v_sale.type <> 'sale' then
     return false;
   end if;
 
+  select * into v_order
+    from public.orders
+   where id = p_order_id
+     and order_number = v_sale.order_number
+     and seller_id = v_sale.user_id;
+
+  if not found then
+    raise exception 'Payout order does not match seller sale ledger';
+  end if;
+
   if v_sale.status = 'completed' and v_sale.stripe_transfer_id = p_stripe_transfer_id then
+    -- Repair the escrow lifecycle in the same transaction for safe retries
+    -- after a transfer was committed by an earlier application version.
+    insert into public.escrow_events (
+      order_id, seller_id, event_type, from_state, to_state, amount,
+      reason, correlation_id, metadata
+    )
+    select p_order_id, v_sale.user_id, 'moved_to_available', 'pending', 'available',
+           v_sale.amount, p_release_reason, v_sale.id::text,
+           jsonb_build_object('transferId', p_stripe_transfer_id)
+     where not exists (
+       select 1 from public.escrow_events
+        where order_id = p_order_id
+          and event_type = 'moved_to_available'
+          and correlation_id = v_sale.id::text
+     );
+
+    insert into public.escrow_events (
+      order_id, seller_id, event_type, from_state, to_state, amount,
+      reason, correlation_id, metadata
+    )
+    select p_order_id, v_sale.user_id, 'hold_released', 'available', 'released',
+           v_sale.amount, 'connect_transfer', v_sale.id::text,
+           jsonb_build_object('transferId', p_stripe_transfer_id)
+     where not exists (
+       select 1 from public.escrow_events
+        where order_id = p_order_id
+          and event_type = 'hold_released'
+          and correlation_id = v_sale.id::text
+     );
+
     return true;
   end if;
 
-  if v_sale.type <> 'sale'
-     or v_sale.status <> 'pending'
+  if v_sale.status <> 'pending'
      or v_sale.stripe_transfer_id is not null
      or v_sale.payout_claim_token is distinct from p_claim_token then
     return false;
@@ -290,9 +336,30 @@ begin
          payout_claimed_at = null
    where id = p_sale_transaction_id;
 
+  -- Wallet debit, transfer ledger state and escrow lifecycle commit atomically.
+  insert into public.escrow_events (
+    order_id, seller_id, event_type, from_state, to_state, amount,
+    reason, correlation_id, metadata
+  )
+  values (
+    p_order_id, v_sale.user_id, 'moved_to_available', 'pending', 'available',
+    v_sale.amount, p_release_reason, v_sale.id::text,
+    jsonb_build_object('transferId', p_stripe_transfer_id)
+  );
+
+  insert into public.escrow_events (
+    order_id, seller_id, event_type, from_state, to_state, amount,
+    reason, correlation_id, metadata
+  )
+  values (
+    p_order_id, v_sale.user_id, 'hold_released', 'available', 'released',
+    v_sale.amount, 'connect_transfer', v_sale.id::text,
+    jsonb_build_object('transferId', p_stripe_transfer_id)
+  );
+
   return true;
 end;
-$$;
+$;
 
 create or replace function public.release_seller_payout_claim(
   p_sale_transaction_id uuid,
