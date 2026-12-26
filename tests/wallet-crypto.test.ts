@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 
 const KEY = crypto.randomBytes(32).toString("base64");
@@ -54,14 +54,13 @@ describe("bank details column encryption", () => {
     });
 
     it("fails closed for encryption and legacy plaintext decryption in production", async () => {
-      const originalNodeEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = "production";
+      vi.stubEnv("NODE_ENV", "production");
       try {
         const { encryptSensitive, decryptSensitive } = await loadModule();
         expect(() => encryptSensitive("123456")).toThrow("BANK_DETAILS_ENCRYPTION_KEY");
         expect(() => decryptSensitive("123456")).toThrow("Unencrypted bank details");
       } finally {
-        process.env.NODE_ENV = originalNodeEnv;
+        vi.unstubAllEnvs();
       }
     });
   });
