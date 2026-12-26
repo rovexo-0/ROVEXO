@@ -10,6 +10,7 @@ const payouts = readFileSync(resolve(process.cwd(), "lib/stripe/payouts.ts"), "u
 const sales = readFileSync(resolve(process.cwd(), "lib/wallet/sales.ts"), "utf8");
 const store = readFileSync(resolve(process.cwd(), "lib/wallet/store.ts"), "utf8");
 const withdrawalRoute = readFileSync(resolve(process.cwd(), "app/api/wallet/withdraw/route.ts"), "utf8");
+const refundSales = sales.slice(sales.indexOf("export async function refundSellerForOrder"));
 
 describe("wallet and Stripe Connect financial safety", () => {
   it("credits seller balance and sale ledger in one transaction with a per-order lock", () => {
@@ -35,6 +36,13 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("Seller payout is currently claimed");
     expect(migration).toContain("type = 'refund'");
     expect(sales).toContain('rpc("refund_seller_sale_atomic"');
+  });
+
+  it("requires full Stripe transfer reversal before marking a seller sale refunded", () => {
+    expect(migration).toContain("Stripe transfer must be fully reversed before seller refund");
+    expect(refundSales).toContain("stripe.transfers.createReversal");
+    expect(refundSales).toContain("stripe.transfers.retrieve");
+    expect(refundSales).toContain("rovexo-sale-refund-reversal-");
   });
 
   it("reconciles reversed transfers without automatically resending them", () => {
