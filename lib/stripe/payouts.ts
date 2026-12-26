@@ -21,6 +21,7 @@ export async function transferSalePayoutToConnect(input: {
   orderNumber: string;
   amount: number;
   connectAccountId: string;
+  force?: boolean;
 }): Promise<TransferSalePayoutResult> {
   const admin = createAdminClient();
   const { data: saleTx, error: saleReadError } = await admin
@@ -53,6 +54,7 @@ export async function transferSalePayoutToConnect(input: {
 
   const { data: claimToken, error: claimError } = await admin.rpc("claim_seller_payout", {
     p_sale_transaction_id: input.saleTransactionId,
+    p_force: input.force ?? false,
   });
   if (claimError) {
     logPaymentError("Unable to claim seller payout", claimError, { saleTransactionId: input.saleTransactionId });
