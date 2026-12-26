@@ -98,7 +98,12 @@ begin
 end;
 $$;
 
-create or replace function public.claim_seller_payout(p_sale_transaction_id uuid)
+drop function if exists public.claim_seller_payout(uuid);
+
+create function public.claim_seller_payout(
+  p_sale_transaction_id uuid,
+  p_force boolean default false
+)
 returns uuid
 language plpgsql
 security definer
@@ -114,8 +119,7 @@ begin
      and type = 'sale'
      and status = 'pending'
      and stripe_transfer_id is null
-     and payout_available_at is not null
-     and payout_available_at <= now()
+     and (p_force or (payout_available_at is not null and payout_available_at <= now()))
      and (
        payout_claim_token is null
        or payout_claimed_at < now() - interval '10 minutes'
@@ -254,13 +258,13 @@ end;
 $$;
 
 revoke all on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) from public, anon, authenticated;
-revoke all on function public.claim_seller_payout(uuid) from public, anon, authenticated;
+revoke all on function public.claim_seller_payout(uuid, boolean) from public, anon, authenticated;
 revoke all on function public.complete_seller_payout(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.release_seller_payout_claim(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) from public, anon, authenticated;
 
 grant execute on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) to service_role;
-grant execute on function public.claim_seller_payout(uuid) to service_role;
+grant execute on function public.claim_seller_payout(uuid, boolean) to service_role;
 grant execute on function public.complete_seller_payout(uuid, uuid, text) to service_role;
 grant execute on function public.release_seller_payout_claim(uuid, uuid) to service_role;
 grant execute on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) to service_role;
