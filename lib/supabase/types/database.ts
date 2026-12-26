@@ -4260,6 +4260,7 @@ export type Database = {
           id: string
           order_number: string | null
           payout_available_at: string | null
+          payout_hold: boolean
           product_image_url: string | null
           product_title: string
           status: Database["public"]["Enums"]["wallet_tx_status"]
@@ -4281,6 +4282,7 @@ export type Database = {
           id?: string
           order_number?: string | null
           payout_available_at?: string | null
+          payout_hold?: boolean
           product_image_url?: string | null
           product_title: string
           status?: Database["public"]["Enums"]["wallet_tx_status"]
