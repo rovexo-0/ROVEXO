@@ -346,7 +346,8 @@ begin
     p_order_id, v_sale.user_id, 'moved_to_available', 'pending', 'available',
     v_sale.amount, p_release_reason, v_sale.id::text,
     jsonb_build_object('transferId', p_stripe_transfer_id)
-  );
+  )
+  on conflict (order_id, event_type, correlation_id) do nothing;
 
   insert into public.escrow_events (
     order_id, seller_id, event_type, from_state, to_state, amount,
@@ -356,7 +357,8 @@ begin
     p_order_id, v_sale.user_id, 'hold_released', 'available', 'released',
     v_sale.amount, 'connect_transfer', v_sale.id::text,
     jsonb_build_object('transferId', p_stripe_transfer_id)
-  );
+  )
+  on conflict (order_id, event_type, correlation_id) do nothing;
 
   return true;
 end;
