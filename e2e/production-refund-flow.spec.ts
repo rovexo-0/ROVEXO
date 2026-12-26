@@ -85,6 +85,10 @@ test.describe.serial("staging refund certification", () => {
   }
 
   test.beforeAll(async () => {
+    if (isProductionTarget) {
+      throw new Error("Destructive refund E2E is blocked against production. Use an isolated staging URL and database.");
+    }
+
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );
@@ -105,7 +109,7 @@ test.describe.serial("staging refund certification", () => {
         seller_id: seller.id,
         slug,
         title,
-        description: "Production refund UI certification listing.",
+        description: "Staging refund UI certification listing.",
         price: 12.99,
         condition: "new",
         stock: 1,
