@@ -9,6 +9,7 @@ const migration = readFileSync(
 const payouts = readFileSync(resolve(process.cwd(), "lib/stripe/payouts.ts"), "utf8");
 const sales = readFileSync(resolve(process.cwd(), "lib/wallet/sales.ts"), "utf8");
 const store = readFileSync(resolve(process.cwd(), "lib/wallet/store.ts"), "utf8");
+const escrow = readFileSync(resolve(process.cwd(), "lib/commerce-engine/escrow.ts"), "utf8");
 const withdrawalRoute = readFileSync(resolve(process.cwd(), "app/api/wallet/withdraw/route.ts"), "utf8");
 const refundSales = sales.slice(sales.indexOf("export async function refundSellerForOrder"));
 
@@ -32,6 +33,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(payouts).toContain('.eq("payout_hold", false)');
     expect(payouts).toContain('select("payout_hold, payout_claim_token")');
     expect(payouts).toContain("Payout is blocked by an active refund or dispute hold.");
+    expect(escrow).toContain('eq("refund_type", "partial")');
+    expect(escrow).toContain("completed_partial_refund_requires_manual_seller_allocation");
     expect(migration).toContain("Persist the hold even if a payout claim exists.");
     expect(payouts).toContain("p_force: input.force ?? false");
     expect(migration).toContain("function public.complete_seller_payout");
