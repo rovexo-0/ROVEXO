@@ -3,6 +3,7 @@ import { loadDotEnvFiles } from "../../scripts/playwright-env.mjs";
 import { createAdminClient } from "../../lib/supabase/admin";
 import { resolveOrCreateCategoryIdBySlugPath } from "@/lib/categories/server";
 import { resolveListingSlugForE2E } from "./listing-slug";
+import { hasIsolatedE2EDatabase } from "./safe-database";
 
 loadDotEnvFiles();
 
@@ -21,7 +22,7 @@ function hasRealSupabaseConfig(): boolean {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
   const serviceKey =
     process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim() || "";
-  return Boolean(url && serviceKey && !url.includes("placeholder.supabase.co"));
+  return Boolean(url && serviceKey && !url.includes("placeholder.supabase.co") && hasIsolatedE2EDatabase());
 }
 
 async function findExistingSellerId(admin: ReturnType<typeof createAdminClient>): Promise<string | null> {
