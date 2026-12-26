@@ -16,6 +16,8 @@ describe("wallet and Stripe Connect financial safety", () => {
   it("credits seller balance and sale ledger in one transaction with a per-order lock", () => {
     expect(migration).toContain("function public.credit_seller_sale_atomic");
     expect(migration).toContain("pg_advisory_xact_lock");
+    expect(migration).toContain("The existing sale ledger is authoritative for webhook retries");
+    expect(migration).not.toContain("Existing seller sale ledger amount does not match");
     expect(migration).toContain("for update");
     expect(sales).toContain('rpc("credit_seller_sale_atomic"');
     expect(sales).toContain("sellerAmount: roundMoney(itemPrice)");
