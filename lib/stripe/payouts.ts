@@ -69,7 +69,7 @@ export async function transferSalePayoutToConnect(input: {
 
   const { data: claimedSale, error: claimedSaleError } = await admin
     .from("wallet_transactions")
-    .select("payout_hold, payout_claim_token")
+    .select("payout_hold, payout_claim_token, payout_transfer_id, payout_attempt_key")
     .eq("id", input.saleTransactionId)
     .maybeSingle();
 
@@ -89,7 +89,14 @@ export async function transferSalePayoutToConnect(input: {
 
   let transferId: string;
   try {
-    if (isStripeConfigured()) {
+    // Reuse an already-created external transfer after a prior database
+    // completion failure. The attempt ID is durable before wallet settlement.
+    if (claimedSale.payout_transfer_id) {
+      transferId = claimedSale.payout_transfer_id;
+    } else if (isStripeConfigured()) {
+      if (!claimedSale.payout_attempt_key) {
+        throw new Error("Payout attempt is missing its durable Stripe idempotency key.");
+      }
       const stripe = getStripeClient();
       const transfer = await stripe.transfers.create(
         {
@@ -103,15 +110,29 @@ export async function transferSalePayoutToConnect(input: {
             saleTransactionId: input.saleTransactionId,
           },
         },
-        // One idempotency key per ledger entry: retries after a DB failure recover
-        // the original Stripe transfer rather than paying the seller twice.
-        { idempotencyKey: `rovexo-sale-payout-${input.saleTransactionId}` },
+        // This key is stored on the sale row at claim time, so a process retry
+        // after Stripe success but before the database write returns the same
+        // transfer instead of creating a second payout.
+        { idempotencyKey: claimedSale.payout_attempt_key },
       );
       transferId = transfer.id;
     } else if (process.env.NODE_ENV === "production") {
       throw new Error("Stripe is not configured.");
     } else {
       transferId = `dev_transfer_${input.saleTransactionId}`;
+    }
+
+    const { data: attemptRecorded, error: attemptError } = await admin.rpc(
+      "record_seller_payout_transfer_attempt",
+      {
+        p_sale_transaction_id: input.saleTransactionId,
+        p_claim_token: claimToken,
+        p_transfer_id: transferId,
+      },
+    );
+
+    if (attemptError || attemptRecorded !== true) {
+      throw attemptError ?? new Error("Unable to persist the Stripe transfer attempt before wallet settlement.");
     }
 
     const { data: completed, error: completionError } = await admin.rpc("complete_seller_payout", {
