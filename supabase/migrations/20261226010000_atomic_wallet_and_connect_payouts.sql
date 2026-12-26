@@ -227,7 +227,11 @@ declare
 begin
   update public.wallet_transactions
      set payout_claim_token = v_token,
-         payout_claimed_at = now()
+         payout_claimed_at = now(),
+         payout_attempt_key = coalesce(
+           payout_attempt_key,
+           'rovexo-sale-payout-' || p_sale_transaction_id::text || '-' || gen_random_uuid()::text
+         )
    where id = p_sale_transaction_id
      and type = 'sale'
      and status = 'pending'
@@ -247,6 +251,35 @@ end;
 $$;
 
 drop function if exists public.complete_seller_payout(uuid, uuid, text);
+
+create or replace function public.record_seller_payout_transfer_attempt(
+  p_sale_transaction_id uuid,
+  p_claim_token uuid,
+  p_transfer_id text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $
+begin
+  if p_sale_transaction_id is null or p_claim_token is null
+     or nullif(trim(p_transfer_id), '') is null then
+    raise exception 'Payout sale, claim token and transfer ID are required';
+  end if;
+
+  update public.wallet_transactions
+     set payout_transfer_id = p_transfer_id
+   where id = p_sale_transaction_id
+     and type = 'sale'
+     and status = 'pending'
+     and stripe_transfer_id is null
+     and payout_claim_token = p_claim_token
+     and (payout_transfer_id is null or payout_transfer_id = p_transfer_id);
+
+  return found;
+end;
+$;
 
 create function public.complete_seller_payout(
   p_sale_transaction_id uuid,
