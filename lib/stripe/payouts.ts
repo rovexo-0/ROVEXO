@@ -136,6 +136,39 @@ export async function transferSalePayoutToConnect(input: {
       throw attemptError ?? new Error("Unable to persist the Stripe transfer attempt before wallet settlement.");
     }
 
+    if (isStripeConfigured() && !transferId.startsWith("dev_transfer_")) {
+      const stripe = getStripeClient();
+      const transfer = await stripe.transfers.retrieve(transferId);
+      const transferDestination =
+        typeof transfer.destination === "string"
+          ? transfer.destination
+          : transfer.destination?.id ?? null;
+
+      if (
+        transfer.amount !== amountCents ||
+        transfer.currency.toLowerCase() !== "gbp" ||
+        transferDestination !== input.connectAccountId ||
+        transfer.metadata?.saleTransactionId !== input.saleTransactionId
+      ) {
+        throw new Error("Stripe payout transfer does not match the claimed seller sale.");
+      }
+
+      const reversedCents = Math.round(Number(transfer.amount_reversed ?? 0));
+      if (reversedCents > 0) {
+        const { error: reverseReconciliationError } = await admin.rpc(
+          "restore_reversed_seller_transfer_atomic",
+          {
+            p_stripe_transfer_id: transferId,
+            p_amount_reversed: reversedCents / 100,
+          },
+        );
+        if (reverseReconciliationError) {
+          throw new Error("Unable to reconcile an already-reversed Stripe payout attempt.");
+        }
+        throw new Error("Stripe payout attempt was already reversed; manual reconciliation is required.");
+      }
+    }
+
     const { data: completed, error: completionError } = await admin.rpc("complete_seller_payout", {
       p_sale_transaction_id: input.saleTransactionId,
       p_claim_token: claimToken,
