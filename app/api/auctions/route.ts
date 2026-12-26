@@ -36,7 +36,7 @@ export async function GET(request: Request) {
       items,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to load auctions.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[auctions] Failed to load auction data.", error);
+    return NextResponse.json({ error: "Unable to load auctions." }, { status: 500 });
   }
 }
