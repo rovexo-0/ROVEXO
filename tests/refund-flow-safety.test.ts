@@ -10,8 +10,8 @@ const postPayment = readFileSync(resolve(process.cwd(), "lib/orders/post-payment
 
 describe("Stripe refund and seller escrow safety", () => {
   it("reverses the seller's Connect transfer before completing a full seller refund", () => {
-    expect(refunds).toContain("stripe.transfers.createReversal");
-    expect(refunds).toContain("stripe.transfers.retrieve");
+    expect(sales).toContain("stripe.transfers.createReversal");
+    expect(sales).toContain("stripe.transfers.retrieve");
     expect(refunds).toContain("await reconcileSellerFundsForRefund");
     expect(refunds.indexOf("await reconcileSellerFundsForRefund")).toBeLessThan(
       refunds.indexOf("const status = await applyOrderRefundLifecycle"),
@@ -26,7 +26,7 @@ describe("Stripe refund and seller escrow safety", () => {
   it("does not create seller escrow or shipping work after a full refund completed first", () => {
     expect(postPayment).toContain('row.refund_status === "completed"');
     expect(postPayment).toContain("Number(row.refunded_amount ?? 0) >= Number(row.total ?? 0) - 0.01");
-    expect(postPayment).toContain("do not create seller escrow or shipping work");
+    expect(postPayment).toContain("completed before payment fulfillment retries");
   });
 
   it("holds seller payout for partial or non-final Stripe refunds", () => {
