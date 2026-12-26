@@ -16,7 +16,7 @@ describe("atomic conversation message append", () => {
     expect(migration).toContain("v_sender_role := 'seller'");
     expect(migration).toContain("buyer_unread_count + 1");
     expect(migration).toContain("seller_unread_count + 1");
-    expect(migration).toContain("reply target does not belong to this conversation");
+    expect(migration).toContain("Reply target does not belong to this conversation");
   });
 
   it("uses the service-only RPC instead of stale read-modify-write counters", () => {
