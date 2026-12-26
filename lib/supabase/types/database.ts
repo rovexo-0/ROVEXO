@@ -4567,6 +4567,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      append_message_atomic: { Args: { p_conversation_id: string; p_content: string; p_kind: Database["public"]["Enums"]["message_kind"]; p_moderation_decision: Database["public"]["Enums"]["moderation_decision"] | null; p_moderation_warning: string | null; p_reply_to_id: string | null; p_sender_id: string }; Returns: Database["public"]["Tables"]["messages"]["Row"] }
       admin_transition_order_status: { Args: { p_actor_id: string; p_new_status: Database["public"]["Enums"]["order_status"]; p_order_id: string }; Returns: boolean }
       claim_stripe_webhook_event: { Args: { p_event_id: string; p_event_type: string }; Returns: string | null }
       complete_stripe_webhook_event: { Args: { p_claim_token: string; p_event_id: string }; Returns: boolean }
