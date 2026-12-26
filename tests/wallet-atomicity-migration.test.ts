@@ -52,6 +52,7 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(refundSales).toContain("stripe.transfers.createReversal");
     expect(refundSales).toContain("stripe.transfers.retrieve");
     expect(refundSales).toContain("rovexo-sale-refund-reversal-");
+    expect(refundSales).toContain("const sellerAmount = roundMoney(Number(saleTx.amount))");
   });
 
   it("reconciles reversed transfers without automatically resending them", () => {
