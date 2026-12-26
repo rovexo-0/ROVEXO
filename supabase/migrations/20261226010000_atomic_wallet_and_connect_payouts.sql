@@ -104,6 +104,7 @@ as $$
 declare
   v_wallet_id uuid;
   v_transaction_id uuid;
+  v_payout_hold boolean := false;
 begin
   if p_amount is null or p_amount <= 0 then
     raise exception 'Sale amount must be positive';
@@ -138,13 +139,38 @@ begin
     return v_transaction_id;
   end if;
 
+  select exists (
+    select 1
+      from public.orders o
+     where o.order_number = p_order_number
+       and o.seller_id = p_seller_id
+       and (
+         exists (
+           select 1 from public.refund_events re
+            where re.order_id = o.id
+              and re.refund_type = 'partial'
+              and re.status = 'completed'
+         )
+         or (
+           select ee.to_state
+             from public.escrow_events ee
+            where ee.order_id = o.id
+            order by ee.created_at desc, ee.id desc
+            limit 1
+         ) = 'on_hold'
+       )
+  ) into v_payout_hold;
+
   insert into public.wallet_transactions (
     wallet_id, user_id, order_number, product_title, product_image_url,
-    amount, fee_amount, status, type, payout_available_at, description
+    amount, fee_amount, status, type, payout_available_at, payout_hold, description
   )
   values (
     v_wallet_id, p_seller_id, p_order_number, p_product_title, p_product_image_url,
-    round(p_amount, 2), 0, 'pending', 'sale', p_payout_available_at, p_description
+    round(p_amount, 2), 0, 'pending', 'sale',
+    case when v_payout_hold then null else p_payout_available_at end,
+    v_payout_hold,
+    p_description
   )
   returning id into v_transaction_id;
 
