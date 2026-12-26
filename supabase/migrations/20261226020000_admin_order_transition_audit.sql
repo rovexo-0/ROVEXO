@@ -48,12 +48,14 @@ begin
     return false;
   end if;
 
+  -- Payment and cancellation are controlled by their dedicated payment /
+  -- cancellation workflows. Admin overrides cannot mark unpaid orders paid or
+  -- cancel/refund an order without the corresponding inventory/refund actions.
   v_allowed := case v_previous_status
-    when 'awaiting_payment' then p_new_status in ('awaiting_shipment', 'cancelled')
-    when 'awaiting_shipment' then p_new_status in ('shipped', 'cancelled', 'issue_open')
+    when 'awaiting_shipment' then p_new_status in ('shipped', 'issue_open')
     when 'shipped' then p_new_status in ('delivered', 'issue_open')
     when 'delivered' then p_new_status in ('completed', 'issue_open')
-    when 'issue_open' then p_new_status in ('delivered', 'completed', 'cancelled')
+    when 'issue_open' then p_new_status in ('delivered', 'completed')
     else false
   end;
 
