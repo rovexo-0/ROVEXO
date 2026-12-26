@@ -41,7 +41,12 @@ export function isBankEncryptionConfigured(): boolean {
 /** Encrypt a sensitive value. Production fails closed when the encryption key is absent or invalid. */
 export function encryptSensitive(plaintext: string): string {
   const key = getKey();
-  if (!key) {\n    if (process.env.NODE_ENV === "production") {\n      throw new Error("BANK_DETAILS_ENCRYPTION_KEY must be a valid 32-byte key in production.");\n    }\n    return plaintext;\n  }
+  if (!key) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("BANK_DETAILS_ENCRYPTION_KEY must be a valid 32-byte key in production.");
+    }
+    return plaintext;
+  }
 
   const iv = crypto.randomBytes(IV_BYTES);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
