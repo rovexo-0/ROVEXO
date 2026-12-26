@@ -750,8 +750,8 @@ begin
   end if;
 
   if v_sale.status = 'pending' and v_sale.stripe_transfer_id is null then
-    -- Persist the hold even if a payout claim exists. The payout worker
-    -- rechecks this flag after claiming and before calling Stripe.
+    -- Persist the hold even if a payout claim or uncommitted Stripe transfer
+    -- attempt exists. The refund path can reverse the durable attempt ID.
     update public.wallet_transactions
        set payout_available_at = null,
            payout_hold = true
