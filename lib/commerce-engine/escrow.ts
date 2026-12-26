@@ -262,7 +262,7 @@ export async function releaseHoldForClaim(input: {
       .from("refund_events")
       .select("id")
       .eq("order_id", order.id)
-      .eq("refund_type", "partial")
+      .in("refund_type", ["partial", "full"])
       .eq("status", "completed")
       .limit(1)
       .maybeSingle();
@@ -274,7 +274,7 @@ export async function releaseHoldForClaim(input: {
         eventType: "payout_remains_on_hold",
         fromState: "on_hold",
         toState: "on_hold",
-        reason: "completed_partial_refund_requires_manual_seller_allocation",
+        reason: "completed_refund_requires_seller_ledger_reconciliation",
         correlationId: input.correlationId ?? null,
       });
       return;
