@@ -129,35 +129,6 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
 
   const amount = Number(sale.amount);
 
-  // Escrow state transition (ledger overlay): PENDING → AVAILABLE.
-  await recordEscrowEvent({
-    orderId: order.id,
-    sellerId: sale.user_id,
-    eventType: "moved_to_available",
-    fromState: "pending",
-    toState: "available",
-    amount,
-    reason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
-  });
-  if (requireTimer) {
-    await emitCommerceEvent({
-      event: "AUTO_RELEASE",
-      orderId: order.id,
-      userId: sale.user_id,
-      amount,
-      rule: "delivered_plus_24h",
-      result: "available",
-    });
-  }
-  await emitCommerceEvent({
-    event: "SELLER_AVAILABLE",
-    orderId: order.id,
-    userId: sale.user_id,
-    amount,
-    rule: requireTimer ? "auto_release_delivered_24h" : "buyer_confirm_release",
-    result: "available",
-  });
-
   // AVAILABLE → RELEASED via the certified Stripe Connect transfer (unchanged).
   const result = await transferSalePayoutToConnect({
     saleTransactionId: sale.id,
@@ -181,6 +152,39 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     return { released: false, reason: "transfer_failed" };
   }
 
+  // Only record the PENDING → AVAILABLE → RELEASED lifecycle after Stripe
+  // confirms the transfer and the atomic wallet RPC commits it.
+  await recordEscrowEvent({
+    orderId: order.id,
+    sellerId: sale.user_id,
+    eventType: "moved_to_available",
+    fromState: "pending",
+    toState: "available",
+    amount,
+    reason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
+    correlationId: sale.id,
+  });
+  if (requireTimer) {
+    await emitCommerceEvent({
+      event: "AUTO_RELEASE",
+      orderId: order.id,
+      userId: sale.user_id,
+      amount,
+      rule: "delivered_plus_24h",
+      result: "available",
+      correlationId: sale.id,
+    });
+  }
+  await emitCommerceEvent({
+    event: "SELLER_AVAILABLE",
+    orderId: order.id,
+    userId: sale.user_id,
+    amount,
+    rule: requireTimer ? "auto_release_delivered_24h" : "buyer_confirm_release",
+    result: "available",
+    correlationId: sale.id,
+  });
+
   await recordEscrowEvent({
     orderId: order.id,
     sellerId: sale.user_id,
@@ -189,6 +193,7 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     toState: "released",
     amount,
     reason: "connect_transfer",
+    correlationId: sale.id,
     metadata: { transferId: result.transferId },
   });
   await emitCommerceEvent({
