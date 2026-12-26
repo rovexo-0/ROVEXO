@@ -23,7 +23,7 @@ begin
     raise exception 'Duplicate escrow event correlation IDs exist; reconcile before applying idempotency indexes';
   end if;
 end;
-$;
+$$;
 
 -- Replace the legacy refund-ID-only index only after duplicate preflight succeeds.
 drop index if exists public.refund_events_stripe_refund_uidx;
