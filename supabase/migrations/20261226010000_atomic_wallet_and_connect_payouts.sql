@@ -2,6 +2,26 @@
 -- All money mutations run inside PostgreSQL transactions; Stripe calls remain outside
 -- the transaction and use a stable Stripe idempotency key per sale ledger row.
 
+-- Ensure fields consumed by the Connect payout service exist in the SQL schema.
+alter table public.wallet_transactions
+  add column if not exists stripe_transfer_id text,
+  add column if not exists stripe_payout_id text;
+
+alter table public.seller_profiles
+  add column if not exists stripe_connect_account_id text;
+
+create unique index if not exists seller_profiles_stripe_connect_account_unique
+  on public.seller_profiles (stripe_connect_account_id)
+  where stripe_connect_account_id is not null;
+
+create unique index if not exists wallet_transactions_stripe_transfer_unique
+  on public.wallet_transactions (stripe_transfer_id)
+  where stripe_transfer_id is not null;
+
+create unique index if not exists wallet_transactions_sale_order_unique
+  on public.wallet_transactions (user_id, order_number)
+  where type = 'sale' and order_number is not null;
+
 alter table public.wallet_transactions
   add column if not exists payout_claim_token uuid,
   add column if not exists payout_claimed_at timestamptz,
