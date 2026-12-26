@@ -1,3 +1,33 @@
+-- Bring the deployed conversation/message schema in line with the fields
+-- already consumed by the messaging store before installing the atomic RPC.
+alter table public.conversations
+  add column if not exists buyer_blocked boolean not null default false,
+  add column if not exists seller_blocked boolean not null default false;
+
+alter table public.messages
+  add column if not exists delivered_at timestamptz,
+  add column if not exists edited_at timestamptz,
+  add column if not exists deleted_at timestamptz,
+  add column if not exists reactions jsonb not null default '{}'::jsonb,
+  add column if not exists reply_to_id uuid;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'messages_reply_to_id_fkey'
+       and conrelid = 'public.messages'::regclass
+  ) then
+    alter table public.messages
+      add constraint messages_reply_to_id_fkey
+      foreign key (reply_to_id) references public.messages(id) on delete set null;
+  end if;
+end;
+$$;
+
+create index if not exists messages_reply_to_id_idx
+  on public.messages(reply_to_id) where reply_to_id is not null;
+
 -- Serialize message insertion and conversation unread counters in one transaction.
 create or replace function public.append_message_atomic(
   p_conversation_id uuid,
