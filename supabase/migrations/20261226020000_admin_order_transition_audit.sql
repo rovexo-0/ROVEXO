@@ -21,11 +21,11 @@ create or replace function public.admin_order_status_audit_immutable()
 returns trigger
 language plpgsql
 set search_path = public
-as $
+as $$
 begin
   raise exception 'admin_order_status_audit is immutable';
 end;
-$;
+$$;
 
 drop trigger if exists admin_order_status_audit_no_update on public.admin_order_status_audit;
 create trigger admin_order_status_audit_no_update
