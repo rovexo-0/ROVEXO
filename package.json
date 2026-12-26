@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "verify:env": "npx tsx scripts/verify-env.ts",
+    "wallet:encrypt-bank-details": "npx tsx scripts/migrate-bank-details-encryption.ts",
     "verify:production": "node scripts/verify-production.mjs",
     "db:migrate": "node scripts/supabase-migrate-workflow.mjs",
     "db:republish-homepage": "npx tsx scripts/republish-homepage-launch-defaults.ts",
