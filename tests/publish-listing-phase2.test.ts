@@ -172,6 +172,7 @@ describe("AI category recovery bridge", () => {
     draft.condition = "Good";
     draft.price = "80";
     draft.shippingMethod = "delivery_available";
+    draft.parcelSize = "small";
 
     expect(isListingValid(draft, { mode: "quick" })).toBe(true);
   });
