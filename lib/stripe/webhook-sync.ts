@@ -1,10 +1,18 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { syncOrderRefundFromStripe } from "@/lib/orders/refund-lifecycle.server";
 
-export async function reverseFailedStripeTransfer(transferId: string): Promise<boolean> {
+export async function reverseFailedStripeTransfer(
+  transferId: string,
+  amountReversedCents: number,
+): Promise<boolean> {
+  if (!Number.isFinite(amountReversedCents) || amountReversedCents <= 0) {
+    return false;
+  }
+
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("restore_reversed_seller_transfer_atomic", {
     p_stripe_transfer_id: transferId,
+    p_amount_reversed: Math.round(amountReversedCents) / 100,
   });
 
   if (error) {
