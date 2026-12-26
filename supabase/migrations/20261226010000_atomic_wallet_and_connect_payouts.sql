@@ -312,6 +312,10 @@ begin
     return false;
   end if;
 
+  if v_sale.status = 'refunded' then
+    return true;
+  end if;
+
   if abs(round(p_amount, 2) - v_sale.amount) > 0.01 then
     raise exception 'Seller refund amount does not match the sale ledger amount';
   end if;
@@ -321,15 +325,6 @@ begin
   -- the refund is retried, otherwise a late Stripe success could pay a refunded sale.
   if v_sale.payout_claim_token is not null then
     raise exception 'Seller payout is currently claimed; reconcile payout before refund';
-  end if;
-
-  if exists (
-    select 1 from public.wallet_transactions
-     where user_id = p_seller_id
-       and order_number = p_order_number
-       and type = 'refund'
-  ) then
-    return true;
   end if;
 
   select * into v_wallet
@@ -386,8 +381,6 @@ begin
          v_amount
        )
      where id = v_sale.id;
-  elsif v_sale.status = 'refunded' then
-    return true;
   else
     raise exception 'Sale cannot be refunded from current state';
   end if;
