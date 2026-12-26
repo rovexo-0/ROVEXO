@@ -100,7 +100,7 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
 
   const { data: saleTx, error: saleError } = await admin
     .from("wallet_transactions")
-    .select("id, amount, status, stripe_transfer_id, stripe_transfer_reversed_amount")
+    .select("id, amount, status, stripe_transfer_id, payout_transfer_id, stripe_transfer_reversed_amount")
     .eq("user_id", sellerId)
     .eq("order_number", order.order_number)
     .eq("type", "sale")
@@ -118,8 +118,9 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   }
   let stripeAmountReversed: number | null = null;
 
-  if (saleTx.stripe_transfer_id && saleTx.status !== "refunded") {
-    const isSyntheticTransfer = saleTx.stripe_transfer_id.startsWith("dev_transfer_");
+  const externalTransferId = saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id;
+  if (externalTransferId && saleTx.status !== "refunded") {
+    const isSyntheticTransfer = externalTransferId.startsWith("dev_transfer_");
     if (isSyntheticTransfer && process.env.NODE_ENV === "production") {
       throw new Error("Synthetic seller transfer IDs are not permitted in production.");
     }
@@ -129,13 +130,13 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
     } else if (isStripeConfigured()) {
       const stripe = getStripeClient();
       const transferAmountCents = Math.round(Number(saleTx.amount) * 100);
-      const beforeReversal = await stripe.transfers.retrieve(saleTx.stripe_transfer_id);
+      const beforeReversal = await stripe.transfers.retrieve(externalTransferId);
       const alreadyReversedCents = Math.round(Number(beforeReversal.amount_reversed ?? 0));
 
       if (alreadyReversedCents < transferAmountCents) {
         const remainingCents = transferAmountCents - alreadyReversedCents;
         await stripe.transfers.createReversal(
-          saleTx.stripe_transfer_id,
+          externalTransferId,
           {
             amount: remainingCents,
             metadata: {
