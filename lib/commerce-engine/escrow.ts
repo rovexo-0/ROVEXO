@@ -156,7 +156,7 @@ export async function onOrderDelivered(input: {
     const admin = createAdminClient();
     const { data: order } = await admin
       .from("orders")
-      .select("id, order_number, seller_id, delivered_at, status")
+      .select("id, order_number, seller_id, delivered_at, status, refund_status")
       .eq("id", input.orderId)
       .maybeSingle();
     if (!order) return;
@@ -260,6 +260,22 @@ export async function releaseHoldForClaim(input: {
       .eq("id", input.orderId)
       .maybeSingle();
     if (!order) return;
+
+    if (
+      order.refund_status &&
+      !["none", "failed"].includes(order.refund_status)
+    ) {
+      await recordEscrowEvent({
+        orderId: input.orderId,
+        sellerId: order.seller_id,
+        eventType: "payout_remains_on_hold",
+        fromState: "on_hold",
+        toState: "on_hold",
+        reason: `refund_status_${order.refund_status}`,
+        correlationId: input.correlationId ?? null,
+      });
+      return;
+    }
 
     const { data: unresolvedOrCompletedRefund, error: refundLookupError } = await admin
       .from("refund_events")
