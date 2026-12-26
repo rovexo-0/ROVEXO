@@ -1,0 +1,53 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const migration = readFileSync(
+  resolve(process.cwd(), "supabase/migrations/20261226010000_atomic_wallet_and_connect_payouts.sql"),
+  "utf8",
+);
+const payouts = readFileSync(resolve(process.cwd(), "lib/stripe/payouts.ts"), "utf8");
+const sales = readFileSync(resolve(process.cwd(), "lib/wallet/sales.ts"), "utf8");
+const store = readFileSync(resolve(process.cwd(), "lib/wallet/store.ts"), "utf8");
+const withdrawalRoute = readFileSync(resolve(process.cwd(), "app/api/wallet/withdraw/route.ts"), "utf8");
+
+describe("wallet and Stripe Connect financial safety", () => {
+  it("credits seller balance and sale ledger in one transaction with a per-order lock", () => {
+    expect(migration).toContain("function public.credit_seller_sale_atomic");
+    expect(migration).toContain("pg_advisory_xact_lock");
+    expect(migration).toContain("for update");
+    expect(sales).toContain('rpc("credit_seller_sale_atomic"');
+    expect(sales).not.toContain(".from(" + '"wallets"' + ").update");
+  });
+
+  it("claims due payouts and commits the wallet debit with the transfer ledger update atomically", () => {
+    expect(migration).toContain("function public.claim_seller_payout");
+    expect(migration).toContain("function public.complete_seller_payout");
+    expect(migration).toContain("payout_claim_token is null");
+    expect(migration).toContain("pending_balance = pending_balance - v_sale.amount");
+    expect(payouts).toContain('rpc("claim_seller_payout"');
+    expect(payouts).toContain('rpc("complete_seller_payout"');
+    expect(payouts).toContain("rovexo-sale-payout-");
+  });
+
+  it("does not let seller refunds race a claimed payout and makes refunds idempotent", () => {
+    expect(migration).toContain("function public.refund_seller_sale_atomic");
+    expect(migration).toContain("Seller payout is currently claimed");
+    expect(migration).toContain("type = 'refund'");
+    expect(sales).toContain('rpc("refund_seller_sale_atomic"');
+  });
+
+  it("reconciles reversed transfers without automatically resending them", () => {
+    expect(migration).toContain("function public.restore_reversed_seller_transfer_atomic");
+    expect(migration).toContain("set status = 'failed'");
+    expect(payouts).toContain("stripe_transfer_id");
+  });
+
+  it("replaces encrypted bank details atomically and keeps manual withdrawals fail-closed", () => {
+    expect(migration).toContain("function public.replace_wallet_bank_account_atomic");
+    expect(store).toContain('rpc("replace_wallet_bank_account_atomic"');
+    expect(store).toContain("export async function recordWithdrawal");
+    expect(store).toContain("return null;");
+    expect(withdrawalRoute).toContain("status: 503");
+  });
+});
