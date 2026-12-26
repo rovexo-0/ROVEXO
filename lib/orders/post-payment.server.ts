@@ -250,6 +250,9 @@ async function runCompletePaidOrderFulfillment(input: {
       delivery_fee,
       delivery_carrier,
       shipping_address_id,
+      refund_status,
+      refunded_amount,
+      total,
       order_items ( product_id, title, image_url, quantity, slug )
     `,
     )
@@ -261,6 +264,16 @@ async function runCompletePaidOrderFulfillment(input: {
   }
 
   const row = order as PaidOrderRow;
+  if (
+    row.refund_status === "completed" &&
+    Number(row.refunded_amount ?? 0) >= Number(row.total ?? 0) - 0.01
+  ) {
+    // Stripe webhook delivery order is not guaranteed. If a full refund was
+    // completed before payment fulfillment retries, do not create seller
+    // escrow or shipping work for an already-refunded order.
+    return { success: true };
+  }
+
   const awaitingPayment = row.status === "awaiting_payment";
   const alreadyPaid = PAID_ORDER_STATUSES.has(row.status);
 
