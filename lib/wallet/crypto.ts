@@ -26,12 +26,19 @@ function getKey(): Buffer | null {
   const raw = process.env.BANK_DETAILS_ENCRYPTION_KEY?.trim();
   if (!raw) return null;
 
-  const buffer =
-    raw.length === 64 && /^[0-9a-fA-F]+$/.test(raw)
-      ? Buffer.from(raw, "hex")
-      : Buffer.from(raw, "base64");
+  if (raw.length === 64 && /^[0-9a-fA-F]+$/.test(raw)) {
+    return Buffer.from(raw, "hex");
+  }
 
-  return buffer.length === 32 ? buffer : null;
+  // Buffer.from(base64) is permissive and silently ignores some invalid
+  // characters. Reject malformed configuration rather than accepting a
+  // different key than the operator intended to provide.
+  const isCanonicalBase64 =
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(raw);
+  if (!isCanonicalBase64) return null;
+
+  const buffer = Buffer.from(raw, "base64");
+  return buffer.length === 32 && buffer.toString("base64") === raw ? buffer : null;
 }
 
 export function isBankEncryptionConfigured(): boolean {
