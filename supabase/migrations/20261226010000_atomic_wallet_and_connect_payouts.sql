@@ -61,7 +61,27 @@ create unique index if not exists wallet_transactions_sale_order_unique
 alter table public.wallet_transactions
   add column if not exists payout_claim_token uuid,
   add column if not exists payout_claimed_at timestamptz,
+  add column if not exists payout_hold boolean not null default false,
   add column if not exists stripe_transfer_reversed_amount numeric(12,2) not null default 0;
+
+-- Preserve existing active dispute holds before the force-release path is enabled.
+with latest_escrow_state as (
+  select distinct on (ee.order_id)
+         ee.order_id,
+         ee.to_state
+    from public.escrow_events ee
+   order by ee.order_id, ee.created_at desc, ee.id desc
+)
+update public.wallet_transactions wt
+   set payout_hold = true,
+       payout_available_at = null
+  from public.orders o
+  join latest_escrow_state les on les.order_id = o.id
+ where wt.order_number = o.order_number
+   and wt.user_id = o.seller_id
+   and wt.type = 'sale'
+   and wt.status = 'pending'
+   and les.to_state = 'on_hold';
 
 create index if not exists wallet_transactions_due_payout_idx
   on public.wallet_transactions (payout_available_at, created_at)
@@ -159,6 +179,7 @@ begin
      and type = 'sale'
      and status = 'pending'
      and stripe_transfer_id is null
+     and payout_hold = false
      and (p_force or (payout_available_at is not null and payout_available_at <= now()))
      and (
        payout_claim_token is null
@@ -548,7 +569,8 @@ begin
     end if;
 
     update public.wallet_transactions
-       set payout_available_at = null
+       set payout_available_at = null,
+           payout_hold = true
      where id = v_sale.id;
     return true;
   end if;
