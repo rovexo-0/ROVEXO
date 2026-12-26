@@ -5,7 +5,9 @@
 -- Ensure fields consumed by the Connect payout service exist in the SQL schema.
 alter table public.wallet_transactions
   add column if not exists stripe_transfer_id text,
-  add column if not exists stripe_payout_id text;
+  add column if not exists stripe_payout_id text,
+  add column if not exists payout_transfer_id text,
+  add column if not exists payout_attempt_key text;
 
 alter table public.seller_profiles
   add column if not exists stripe_connect_account_id text;
@@ -35,6 +37,16 @@ begin
   end if;
 
   if exists (
+    select payout_transfer_id
+      from public.wallet_transactions
+     where payout_transfer_id is not null
+     group by payout_transfer_id
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate in-flight payout transfer IDs exist; reconcile wallet_transactions before applying atomic wallet migration';
+  end if;
+
+  if exists (
     select user_id, order_number
       from public.wallet_transactions
      where type = 'sale' and order_number is not null
@@ -53,6 +65,10 @@ create unique index if not exists seller_profiles_stripe_connect_account_unique
 create unique index if not exists wallet_transactions_stripe_transfer_unique
   on public.wallet_transactions (stripe_transfer_id)
   where stripe_transfer_id is not null;
+
+create unique index if not exists wallet_transactions_payout_transfer_unique
+  on public.wallet_transactions (payout_transfer_id)
+  where payout_transfer_id is not null;
 
 create unique index if not exists wallet_transactions_sale_order_unique
   on public.wallet_transactions (user_id, order_number)
