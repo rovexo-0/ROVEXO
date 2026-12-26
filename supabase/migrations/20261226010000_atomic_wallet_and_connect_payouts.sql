@@ -261,7 +261,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 begin
   if p_sale_transaction_id is null or p_claim_token is null
      or nullif(trim(p_transfer_id), '') is null then
@@ -279,7 +279,7 @@ begin
 
   return found;
 end;
-$;
+$$;
 
 create function public.complete_seller_payout(
   p_sale_transaction_id uuid,
@@ -292,7 +292,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   v_sale public.wallet_transactions%rowtype;
   v_pending numeric(12,2);
@@ -415,7 +415,7 @@ begin
 
   return true;
 end;
-$;
+$$;
 
 create or replace function public.release_seller_payout_claim(
   p_sale_transaction_id uuid,
