@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, fix/security-financial-e2e-audit]
+    branches: [main]
 
 permissions:
   contents: read
