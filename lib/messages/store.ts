@@ -169,9 +169,14 @@ export async function appendMessage(input: {
     };
   }
 
+  const { data: conversation } = await admin
+    .from("conversations")
+    .select("buyer_id, seller_id")
+    .eq("id", input.conversationId)
+    .maybeSingle();
   const recipientId = data.sender_role === "buyer"
-    ? (await admin.from("conversations").select("seller_id").eq("id", input.conversationId).maybeSingle()).data?.seller_id
-    : (await admin.from("conversations").select("buyer_id").eq("id", input.conversationId).maybeSingle()).data?.buyer_id;
+    ? conversation?.seller_id
+    : conversation?.buyer_id;
 
   if (recipientId) {
     const { data: recipientProfile } = await admin
@@ -180,21 +185,25 @@ export async function appendMessage(input: {
       .eq("id", recipientId)
       .maybeSingle();
 
-    await dispatchNotification({
-      userId: recipientId,
-      type: "message",
-      title: "New message",
-      subtitle: input.content.slice(0, 120),
-      href: `/messages/${input.conversationId}`,
-      detail: buildAutoReplyWarning(security.warning) ?? undefined,
-      email: recipientProfile?.email
-        ? {
-            to: recipientProfile.email,
-            subject: "New ROVEXO message",
-            body: `${input.content.slice(0, 500)}\\n\\nOpen: /messages/${input.conversationId}`,
-          }
-        : undefined,
-    });
+    try {
+      await dispatchNotification({
+        userId: recipientId,
+        type: "message",
+        title: "New message",
+        subtitle: input.content.slice(0, 120),
+        href: `/messages/${input.conversationId}`,
+        detail: buildAutoReplyWarning(security.warning) ?? undefined,
+        email: recipientProfile?.email
+          ? {
+              to: recipientProfile.email,
+              subject: "New ROVEXO message",
+              body: `${input.content.slice(0, 500)}\\n\\nOpen: /messages/${input.conversationId}`,
+            }
+          : undefined,
+      });
+    } catch (notificationError) {
+      console.error("[messages] Notification dispatch failed after message insert.", notificationError);
+    }
   }
 
   await admin.from("messages").update({ status: "delivered" }).eq("id", data.id);
