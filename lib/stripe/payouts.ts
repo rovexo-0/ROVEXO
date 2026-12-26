@@ -1,14 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logPaymentError } from "@/lib/ops/logger";
 import { notifyPayoutTransferred } from "@/lib/orders/notifications";
-import { getConnectAccountStatus } from "@/lib/stripe/connect";
 import { getStripeClient, isStripeConfigured } from "@/lib/stripe/server";
 
-function parseOrderIdFromDescription(description: string | null): string | null {
-  if (!description?.startsWith("order:")) return null;
-  const orderId = description.slice("order:".length).split("|")[0]?.trim();
-  return orderId || null;
-}
 
 export type TransferSalePayoutResult =
   | { success: true; transferId: string }
@@ -182,66 +176,13 @@ export async function transferSalePayoutToConnect(input: {
  * After the hold period, transfer eligible sale ledger entries to the seller's Connect account.
  * The database claim serializes overlapping cron runs; each ledger row has a stable Stripe key.
  */
+/**
+ * Backwards-compatible entry point for the previous payout worker.
+ * All automatic releases now pass through the Commerce Engine's single
+ * eligibility gate, which checks delivery, refunds and protection cases before
+ * invoking the same atomic Stripe Connect transfer path.
+ */
 export async function processAutomaticSellerPayouts(): Promise<number> {
-  const admin = createAdminClient();
-  const now = new Date().toISOString();
-
-  const { data: eligibleSales, error } = await admin
-    .from("wallet_transactions")
-    .select("id, user_id, order_number, amount, description, payout_available_at")
-    .eq("type", "sale")
-    .eq("status", "pending")
-    .eq("payout_hold", false)
-    .is("stripe_transfer_id", null)
-    .lte("payout_available_at", now)
-    .order("payout_available_at", { ascending: true })
-    .limit(100);
-
-  if (error) {
-    logPaymentError("Unable to load eligible seller payouts", error);
-    return 0;
-  }
-  if (!eligibleSales?.length) return 0;
-
-  let transferred = 0;
-  for (const sale of eligibleSales) {
-    const orderId = parseOrderIdFromDescription(sale.description);
-    if (!orderId) {
-      logPaymentError("Sale payout missing order id in description", null, {
-        saleTransactionId: sale.id,
-      });
-      continue;
-    }
-
-    const { data: sellerProfile } = await admin
-      .from("seller_profiles")
-      .select("stripe_connect_account_id")
-      .eq("id", sale.user_id)
-      .maybeSingle();
-
-    const connectAccountId = sellerProfile?.stripe_connect_account_id;
-    if (!connectAccountId) continue;
-
-    let connectStatus: { connected: boolean; payoutsEnabled: boolean };
-    try {
-      connectStatus = await getConnectAccountStatus(sale.user_id);
-    } catch (error) {
-      logPaymentError("Unable to verify seller Connect status", error, { sellerId: sale.user_id });
-      continue;
-    }
-    if (!connectStatus.connected || !connectStatus.payoutsEnabled) continue;
-
-    const result = await transferSalePayoutToConnect({
-      saleTransactionId: sale.id,
-      userId: sale.user_id,
-      orderId,
-      orderNumber: sale.order_number ?? orderId,
-      amount: Number(sale.amount),
-      connectAccountId,
-      releaseReason: "delivered_plus_24h",
-    });
-    if (result.success) transferred += 1;
-  }
-
-  return transferred;
+  const { releaseEligibleOrders } = await import("@/lib/commerce-engine/settlement");
+  return releaseEligibleOrders();
 }
