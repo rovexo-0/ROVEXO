@@ -15,7 +15,10 @@ import "server-only";
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { creditSellerForOrder as walletCreditSellerForOrder } from "@/lib/wallet/sales";
+import {
+  creditSellerForOrder as walletCreditSellerForOrder,
+  holdSellerSaleForRefund,
+} from "@/lib/wallet/sales";
 import { recordEscrowEvent } from "@/lib/commerce-engine/ledger";
 import { emitCommerceEvent } from "@/lib/commerce-engine/events";
 import { notifySellerFundsPending } from "@/lib/transaction-hub/seller-wallet-notifications";
@@ -207,15 +210,9 @@ export async function holdForClaim(input: {
       .maybeSingle();
     if (!order) return;
 
-    // Pull the sale out of any time-based eligibility (defense-in-depth).
-    await admin
-      .from("wallet_transactions")
-      .update({ payout_available_at: null })
-      .eq("order_number", order.order_number)
-      .eq("user_id", order.seller_id)
-      .eq("type", "sale")
-      .eq("status", "pending")
-      .is("stripe_transfer_id", null);
+    // Atomically remove the sale from payout eligibility. If a transfer is
+    // already claimed, fail closed and leave the dispute for reconciliation.
+    await holdSellerSaleForRefund(order.order_number, order.seller_id);
 
     await recordEscrowEvent({
       orderId: input.orderId,
