@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# Keep PR validation runs alive; newer PR events must not cancel an in-flight
+# test/build run. Main-branch pushes remain grouped independently.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
