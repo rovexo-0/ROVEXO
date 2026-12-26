@@ -100,7 +100,7 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
 
   const { data: saleTx, error: saleError } = await admin
     .from("wallet_transactions")
-    .select("id, amount, status, stripe_transfer_id, payout_transfer_id, stripe_transfer_reversed_amount")
+    .select("id, amount, status, stripe_transfer_id, payout_transfer_id, payout_attempt_key, stripe_transfer_reversed_amount")
     .eq("user_id", sellerId)
     .eq("order_number", order.order_number)
     .eq("type", "sale")
@@ -118,7 +118,70 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   }
   let stripeAmountReversed: number | null = null;
 
-  const externalTransferId = saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id;
+  let externalTransferId = saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id;
+
+  // If Stripe created the transfer but the application crashed before the
+  // transfer ID reached the wallet row, recover it with the same persistent
+  // Stripe idempotency key. Reversing this recovered ID prevents a refund and
+  // an untracked Connect transfer from coexisting.
+  if (!externalTransferId && saleTx.status === "pending" && saleTx.payout_attempt_key) {
+    if (isStripeConfigured()) {
+      const { data: sellerProfile, error: sellerProfileError } = await admin
+        .from("seller_profiles")
+        .select("stripe_connect_account_id")
+        .eq("id", sellerId)
+        .maybeSingle();
+
+      if (sellerProfileError || !sellerProfile?.stripe_connect_account_id) {
+        throw new Error("Unable to recover the in-flight Stripe payout destination for refund.");
+      }
+
+      const stripe = getStripeClient();
+      const recoveredTransfer = await stripe.transfers.create(
+        {
+          amount: Math.round(sellerAmount * 100),
+          currency: "gbp",
+          destination: sellerProfile.stripe_connect_account_id,
+          metadata: {
+            userId: sellerId,
+            orderId,
+            orderNumber: order.order_number,
+            saleTransactionId: saleTx.id,
+          },
+        },
+        { idempotencyKey: saleTx.payout_attempt_key },
+      );
+      externalTransferId = recoveredTransfer.id;
+    } else if (process.env.NODE_ENV !== "production") {
+      externalTransferId = `dev_transfer_${saleTx.id}`;
+    } else {
+      throw new Error("Stripe is not configured; cannot recover an in-flight seller payout.");
+    }
+
+    const { data: attemptRecorded, error: attemptRecordError } = await admin.rpc(
+      "record_seller_payout_transfer_attempt",
+      {
+        p_sale_transaction_id: saleTx.id,
+        p_attempt_key: saleTx.payout_attempt_key,
+        p_transfer_id: externalTransferId,
+      },
+    );
+
+    if (attemptRecordError || attemptRecorded !== true) {
+      const { data: refreshedSale, error: refreshError } = await admin
+        .from("wallet_transactions")
+        .select("stripe_transfer_id, payout_transfer_id, status")
+        .eq("id", saleTx.id)
+        .maybeSingle();
+
+      const persistedTransferId = refreshedSale?.stripe_transfer_id ?? refreshedSale?.payout_transfer_id;
+      if (refreshError || !persistedTransferId) {
+        throw new Error("Unable to persist recovered Stripe payout ID; seller refund remains blocked.");
+      }
+      externalTransferId = persistedTransferId;
+    }
+  }
+
   if (externalTransferId && saleTx.status !== "refunded") {
     const isSyntheticTransfer = externalTransferId.startsWith("dev_transfer_");
     if (isSyntheticTransfer && process.env.NODE_ENV === "production") {
