@@ -4265,6 +4265,8 @@ export type Database = {
           status: Database["public"]["Enums"]["wallet_tx_status"]
           stripe_payout_id: string | null
           stripe_transfer_id: string | null
+          payout_claim_token: string | null
+          payout_claimed_at: string | null
           type: Database["public"]["Enums"]["wallet_tx_type"]
           user_id: string
           wallet_id: string
@@ -4283,6 +4285,8 @@ export type Database = {
           status?: Database["public"]["Enums"]["wallet_tx_status"]
           stripe_payout_id?: string | null
           stripe_transfer_id?: string | null
+          payout_claim_token?: string | null
+          payout_claimed_at?: string | null
           type: Database["public"]["Enums"]["wallet_tx_type"]
           user_id: string
           wallet_id: string
@@ -4301,6 +4305,8 @@ export type Database = {
           status?: Database["public"]["Enums"]["wallet_tx_status"]
           stripe_payout_id?: string | null
           stripe_transfer_id?: string | null
+          payout_claim_token?: string | null
+          payout_claimed_at?: string | null
           type?: Database["public"]["Enums"]["wallet_tx_type"]
           user_id?: string
           wallet_id?: string
@@ -4558,6 +4564,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_seller_payout: { Args: { p_sale_transaction_id: string }; Returns: string | null }
+      complete_seller_payout: { Args: { p_claim_token: string; p_sale_transaction_id: string; p_stripe_transfer_id: string }; Returns: boolean }
+      credit_seller_sale_atomic: { Args: { p_amount: number; p_description: string; p_order_number: string; p_payout_available_at: string | null; p_product_image_url: string; p_product_title: string; p_seller_id: string }; Returns: string }
+      release_seller_payout_claim: { Args: { p_claim_token: string; p_sale_transaction_id: string }; Returns: boolean }
+      replace_wallet_bank_account_atomic: { Args: { p_account_holder_name: string; p_account_number: string; p_last_digits: string; p_sort_code: string; p_user_id: string }; Returns: string }
       compute_promotion_score: {
         Args: {
           p_bump_count: number
