@@ -10,13 +10,14 @@ const payouts = readFileSync(resolve(process.cwd(), "lib/stripe/payouts.ts"), "u
 const sales = readFileSync(resolve(process.cwd(), "lib/wallet/sales.ts"), "utf8");
 const store = readFileSync(resolve(process.cwd(), "lib/wallet/store.ts"), "utf8");
 const escrow = readFileSync(resolve(process.cwd(), "lib/commerce-engine/escrow.ts"), "utf8");
+const commerceLedger = readFileSync(resolve(process.cwd(), "lib/commerce-engine/ledger.ts"), "utf8");
 const withdrawalRoute = readFileSync(resolve(process.cwd(), "app/api/wallet/withdraw/route.ts"), "utf8");
 const refundSales = sales.slice(sales.indexOf("export async function refundSellerForOrder"));
 
 describe("wallet and Stripe Connect financial safety", () => {
   it("credits seller balance and sale ledger in one transaction with a per-order lock", () => {
     expect(migration).toContain("function public.credit_seller_sale_atomic");
-    expect(migration).toContain("pg_advisory_xact_lock");
+    expect(migration).toContain("pg_advisory_xact_lock(hashtextextended(p_seller_id::text || ':wallet', 0))");
     expect(migration).toContain("The existing sale ledger is authoritative for webhook retries");
     expect(migration).toContain("v_payout_hold boolean := false");
     expect(migration).toContain("case when v_payout_hold then null else p_payout_available_at end");
@@ -66,6 +67,19 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("function public.restore_reversed_seller_transfer_atomic");
     expect(migration).toContain("set status = 'failed'");
     expect(payouts).toContain("stripe_transfer_id");
+  });
+
+  it("fails closed when refund or escrow ledger writes fail and verifies duplicates by stable IDs", () => {
+    expect(commerceLedger).toContain("Unable to persist escrow event");
+    expect(commerceLedger).toContain("Unable to verify duplicate escrow event");
+    expect(commerceLedger).toContain("Unable to persist refund event");
+    expect(commerceLedger).toContain("Unable to verify duplicate refund event");
+  });
+
+  it("does not release an escrow hold while a refund is pending, processing, or completed", () => {
+    expect(escrow).toContain('.in("status", ["pending", "processing", "completed"])');
+    expect(escrow).toContain("Unable to verify refund state before releasing escrow");
+    expect(escrow).toContain("Unable to release seller payout hold");
   });
 
   it("replaces encrypted bank details atomically and keeps manual withdrawals fail-closed", () => {
