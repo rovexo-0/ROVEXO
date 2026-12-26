@@ -4,10 +4,15 @@ import { encryptSensitive, isBankEncryptionConfigured } from "@/lib/wallet/crypt
 const PREFIX = "enc:v1:";
 const apply = process.argv.includes("--apply");
 const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
+const offsetArg = process.argv.find((arg) => arg.startsWith("--offset="));
 const limit = limitArg ? Number(limitArg.split("=")[1]) : 500;
+const offset = offsetArg ? Number(offsetArg.split("=")[1]) : 0;
 
 if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
   throw new Error("--limit must be an integer between 1 and 5000.");
+}
+if (!Number.isInteger(offset) || offset < 0) {
+  throw new Error("--offset must be a non-negative integer.");
 }
 
 if (apply && !isBankEncryptionConfigured()) {
@@ -19,7 +24,7 @@ const { data: rows, error } = await admin
   .from("withdraw_methods")
   .select("id, user_id, sort_code, account_number")
   .eq("provider", "bank_account")
-  .limit(limit);
+  .range(offset, offset + limit - 1);
 
 if (error) {
   throw new Error(`Unable to inspect bank account records: ${error.message}`);
@@ -71,6 +76,7 @@ for (const row of rows ?? []) {
 console.log(
   JSON.stringify({
     mode: apply ? "apply" : "dry-run",
+    offset,
     inspected: rows?.length ?? 0,
     alreadyEncrypted: encryptedRows,
     needsEncryption: plaintextRows,
