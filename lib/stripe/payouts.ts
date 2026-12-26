@@ -89,14 +89,15 @@ export async function transferSalePayoutToConnect(input: {
 
   let transferId: string;
   try {
+    if (!claimedSale.payout_attempt_key) {
+      throw new Error("Payout attempt is missing its durable Stripe idempotency key.");
+    }
+
     // Reuse an already-created external transfer after a prior database
     // completion failure. The attempt ID is durable before wallet settlement.
     if (claimedSale.payout_transfer_id) {
       transferId = claimedSale.payout_transfer_id;
     } else if (isStripeConfigured()) {
-      if (!claimedSale.payout_attempt_key) {
-        throw new Error("Payout attempt is missing its durable Stripe idempotency key.");
-      }
       const stripe = getStripeClient();
       const transfer = await stripe.transfers.create(
         {
