@@ -352,3 +352,54 @@ $$;
 
 revoke all on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) from public, anon, authenticated;
 grant execute on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) to service_role;
+
+create or replace function public.restore_reversed_seller_transfer_atomic(p_stripe_transfer_id text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_sale public.wallet_transactions%rowtype;
+begin
+  if nullif(trim(p_stripe_transfer_id), '') is null then
+    raise exception 'Stripe transfer id is required';
+  end if;
+
+  select * into v_sale
+    from public.wallet_transactions
+   where stripe_transfer_id = p_stripe_transfer_id
+     and type = 'sale'
+   for update;
+
+  if not found then
+    return false;
+  end if;
+
+  -- A reversed transfer is reconciled to pending funds but deliberately marked
+  -- failed so the automatic payout runner cannot recreate it without review.
+  if v_sale.status = 'failed' then
+    return true;
+  end if;
+  if v_sale.status <> 'completed' then
+    return false;
+  end if;
+
+  update public.wallets
+     set pending_balance = pending_balance + v_sale.amount,
+         updated_at = now()
+   where id = v_sale.wallet_id;
+
+  update public.wallet_transactions
+     set status = 'failed',
+         payout_claim_token = null,
+         payout_claimed_at = null,
+         description = coalesce(description, '') || '|transfer_reversed:' || p_stripe_transfer_id
+   where id = v_sale.id;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.restore_reversed_seller_transfer_atomic(text) from public, anon, authenticated;
+grant execute on function public.restore_reversed_seller_transfer_atomic(text) to service_role;
