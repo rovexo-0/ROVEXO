@@ -23,5 +23,10 @@ describe("Stripe webhook idempotency fencing", () => {
     expect(handler).toContain("const claimToken = await claimStripeWebhookEvent");
     expect(handler).toContain("completeStripeWebhookEvent(event.id, claimToken)");
     expect(handler).toContain("failStripeWebhookEvent(\n        event.id,\n        claimToken,");
+    expect(migration).toContain("function public.renew_stripe_webhook_event");
+    expect(helper).toContain('rpc("renew_stripe_webhook_event"');
+    expect(handler).toContain("renewStripeWebhookEvent(event.id, claimToken)");
+    expect(handler).toContain("setInterval");
+    expect(handler).toContain("clearInterval(renewalTimer)");
   });
 });
