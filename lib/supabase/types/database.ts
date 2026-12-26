@@ -4571,6 +4571,7 @@ export type Database = {
       admin_transition_order_status: { Args: { p_actor_id: string; p_new_status: Database["public"]["Enums"]["order_status"]; p_order_id: string }; Returns: boolean }
       claim_stripe_webhook_event: { Args: { p_event_id: string; p_event_type: string }; Returns: string | null }
       complete_stripe_webhook_event: { Args: { p_claim_token: string; p_event_id: string }; Returns: boolean }
+      renew_stripe_webhook_event: { Args: { p_claim_token: string; p_event_id: string }; Returns: boolean }
       fail_stripe_webhook_event: { Args: { p_claim_token: string; p_error: string; p_event_id: string }; Returns: boolean }
       hold_seller_sale_for_refund: { Args: { p_order_number: string; p_seller_id: string }; Returns: boolean }
       claim_seller_payout: { Args: { p_force?: boolean; p_sale_transaction_id: string }; Returns: string | null }
