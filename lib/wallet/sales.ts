@@ -114,7 +114,14 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   let stripeAmountReversed: number | null = null;
 
   if (saleTx.stripe_transfer_id && saleTx.status !== "refunded") {
-    if (isStripeConfigured()) {
+    const isSyntheticTransfer = saleTx.stripe_transfer_id.startsWith("dev_transfer_");
+    if (isSyntheticTransfer && process.env.NODE_ENV === "production") {
+      throw new Error("Synthetic seller transfer IDs are not permitted in production.");
+    }
+
+    if (isSyntheticTransfer) {
+      stripeAmountReversed = Number(saleTx.amount);
+    } else if (isStripeConfigured()) {
       const stripe = getStripeClient();
       const transferAmountCents = Math.round(Number(saleTx.amount) * 100);
       const beforeReversal = await stripe.transfers.retrieve(saleTx.stripe_transfer_id);
@@ -150,8 +157,7 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
     } else if (process.env.NODE_ENV === "production") {
       throw new Error("Stripe is not configured; cannot reverse the seller's completed Connect transfer.");
     } else {
-      // Development/test transfers are synthetic and have no Stripe balance to reverse.
-      stripeAmountReversed = Number(saleTx.amount);
+      throw new Error("Cannot verify the seller's Stripe transfer reversal.");
     }
   }
 
