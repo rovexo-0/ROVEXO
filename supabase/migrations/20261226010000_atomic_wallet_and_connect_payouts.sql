@@ -12,7 +12,7 @@ alter table public.seller_profiles
 
 -- Fail before installing uniqueness constraints if legacy data needs reconciliation.
 -- Do not silently delete or merge financial ledger rows in a migration.
-do $
+do $$
 begin
   if exists (
     select stripe_connect_account_id
@@ -44,7 +44,7 @@ begin
     raise exception 'Duplicate seller sale ledger rows exist; reconcile wallet_transactions before applying atomic wallet migration';
   end if;
 end;
-$;
+$$;
 
 create unique index if not exists seller_profiles_stripe_connect_account_unique
   on public.seller_profiles (stripe_connect_account_id)
