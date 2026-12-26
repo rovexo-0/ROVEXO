@@ -98,6 +98,10 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   if (orderError) throw new Error(`Unable to load order for seller refund: ${orderError.message}`);
   if (!order) return;
 
+  // Block new payouts before inspecting/reversing any existing transfer. The
+  // atomic RPC also persists the hold when a payout claim is already in flight.
+  await holdSellerSaleForRefund(order.order_number, sellerId);
+
   const { data: saleTx, error: saleError } = await admin
     .from("wallet_transactions")
     .select("id, amount, status, stripe_transfer_id, payout_transfer_id, payout_attempt_key, stripe_transfer_reversed_amount")
