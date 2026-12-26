@@ -32,7 +32,11 @@ describe("wallet and Stripe Connect financial safety", () => {
   it("claims due payouts and commits the wallet debit with the transfer ledger update atomically", () => {
     expect(migration).toContain("function public.claim_seller_payout");
     expect(migration).toContain("payout_attempt_key = coalesce");
+    expect(migration).toContain("add column if not exists payout_transfer_id text");
+    expect(migration).toContain("payout_attempt_key = coalesce");
+    expect(migration).toContain("payout_attempt_key = p_attempt_key");
     expect(migration).toContain("function public.record_seller_payout_transfer_attempt");
+    expect(migration).toContain("In-flight Stripe payout must be fully reversed before seller refund");
     expect(migration).toContain("function public.complete_seller_payout");
     expect(migration).toContain("p_force boolean default false");
     expect(migration).toContain("payout_hold = false");
@@ -65,6 +69,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(payouts).toContain("claimedSale.payout_transfer_id");
     expect(payouts).toContain('rpc("record_seller_payout_transfer_attempt"');
     expect(payouts).toContain("claimedSale.payout_attempt_key");
+    expect(payouts).toContain("Stripe payout transfer does not match the claimed seller sale.");
+    expect(payouts).toContain("restore_reversed_seller_transfer_atomic");
     expect(payouts).toContain("rovexo-sale-payout-");
   });
 
@@ -82,6 +88,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(refundSales).toContain("rovexo-sale-refund-reversal-");
     expect(refundSales).toContain("const sellerAmount = roundMoney(Number(saleTx.amount))");
     expect(refundSales).toContain("saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id");
+    expect(refundSales).toContain("recover it with the same persistent Stripe idempotency key");
+    expect(refundSales).toContain("release in-flight seller payout claim for refund");
     expect(migration).toContain("In-flight Stripe payout must be fully reversed before seller refund");
   });
 
