@@ -254,7 +254,7 @@ drop function if exists public.complete_seller_payout(uuid, uuid, text);
 
 create or replace function public.record_seller_payout_transfer_attempt(
   p_sale_transaction_id uuid,
-  p_claim_token uuid,
+  p_attempt_key text,
   p_transfer_id text
 )
 returns boolean
@@ -263,9 +263,9 @@ security definer
 set search_path = public
 as $$
 begin
-  if p_sale_transaction_id is null or p_claim_token is null
+  if p_sale_transaction_id is null or nullif(trim(p_attempt_key), '') is null
      or nullif(trim(p_transfer_id), '') is null then
-    raise exception 'Payout sale, claim token and transfer ID are required';
+    raise exception 'Payout sale, attempt key and transfer ID are required';
   end if;
 
   update public.wallet_transactions
@@ -274,7 +274,7 @@ begin
      and type = 'sale'
      and status = 'pending'
      and stripe_transfer_id is null
-     and payout_claim_token = p_claim_token
+     and payout_attempt_key = p_attempt_key
      and (payout_transfer_id is null or payout_transfer_id = p_transfer_id);
 
   return found;
@@ -481,14 +481,14 @@ $$;
 revoke all on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) from public, anon, authenticated;
 revoke all on function public.claim_seller_payout(uuid, boolean) from public, anon, authenticated;
 revoke all on function public.complete_seller_payout(uuid, uuid, text, uuid, text) from public, anon, authenticated;
-revoke all on function public.record_seller_payout_transfer_attempt(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.record_seller_payout_transfer_attempt(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.release_seller_payout_claim(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) from public, anon, authenticated;
 
 grant execute on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) to service_role;
 grant execute on function public.claim_seller_payout(uuid, boolean) to service_role;
 grant execute on function public.complete_seller_payout(uuid, uuid, text, uuid, text) to service_role;
-grant execute on function public.record_seller_payout_transfer_attempt(uuid, uuid, text) to service_role;
+grant execute on function public.record_seller_payout_transfer_attempt(uuid, text, text) to service_role;
 grant execute on function public.release_seller_payout_claim(uuid, uuid) to service_role;
 grant execute on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) to service_role;
 
