@@ -44,6 +44,7 @@ type OrderRow = {
   seller_id: string;
   order_number: string;
   stripe_refund_id: string | null;
+  refund_status: string | null;
 };
 
 type PendingSale = {
@@ -63,24 +64,40 @@ function parseOrderIdFromDescription(description: string | null): string | null 
 
 async function hasOpenClaim(orderId: string): Promise<boolean> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("protection_cases")
     .select("id")
     .eq("order_id", orderId)
     .in("status", OPEN_CASE_STATUSES)
     .limit(1);
+
+  if (error) {
+    throw new Error(`Unable to verify protection-case state before payout: ${error.message}`);
+  }
   return Boolean(data && data.length > 0);
 }
 
 async function hasBlockingRefund(order: OrderRow): Promise<boolean> {
-  if (order.stripe_refund_id) return true;
+  if (
+    order.refund_status &&
+    !["none", "failed"].includes(order.refund_status)
+  ) {
+    return true;
+  }
+  // A legacy Stripe refund ID without a status is ambiguous and therefore blocks.
+  if (order.stripe_refund_id && !order.refund_status) return true;
+
   const commerce = createCommerceAdminClient();
-  const { data } = await commerce
+  const { data, error } = await commerce
     .from("refund_events")
     .select("id")
     .eq("order_id", order.id)
     .in("status", ["pending", "processing", "completed"])
     .limit(1);
+
+  if (error) {
+    throw new Error(`Unable to verify refund state before payout: ${error.message}`);
+  }
   return Array.isArray(data) && data.length > 0;
 }
 
@@ -230,7 +247,7 @@ async function loadOrder(orderId: string): Promise<OrderRow | null> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("orders")
-    .select("id, status, delivered_at, seller_id, order_number, stripe_refund_id")
+    .select("id, status, delivered_at, seller_id, order_number, stripe_refund_id, refund_status")
     .eq("id", orderId)
     .maybeSingle();
   return (data as OrderRow | null) ?? null;
@@ -260,8 +277,17 @@ export async function releaseEligibleOrders(limit = 100): Promise<number> {
     if (!orderId) continue;
     const order = await loadOrder(orderId);
     if (!order) continue;
-    const outcome = await settleSale(sale, order, true);
-    if (outcome.released) released += 1;
+    try {
+      const outcome = await settleSale(sale, order, true);
+      if (outcome.released) released += 1;
+    } catch (error) {
+      // A failed safety lookup must skip this sale, not abort the whole batch
+      // and never be interpreted as "no open claim/refund".
+      console.error(
+        "[commerce-engine] payout eligibility verification failed; sale skipped",
+        { saleId: sale.id, error: error instanceof Error ? error.message : String(error) },
+      );
+    }
   }
 
   return released;
