@@ -135,12 +135,20 @@ export async function transferSalePayoutToConnect(input: {
     .eq("id", input.userId)
     .maybeSingle();
 
-  await notifyPayoutTransferred({
-    sellerId: input.userId,
-    sellerEmail: profile?.email ?? "",
-    amount: Number(saleTx.amount),
-    orderNumber: input.orderNumber,
-  });
+  try {
+    await notifyPayoutTransferred({
+      sellerId: input.userId,
+      sellerEmail: profile?.email ?? "",
+      amount: Number(saleTx.amount),
+      orderNumber: input.orderNumber,
+    });
+  } catch (notificationError) {
+    // A notification failure must not make a committed payout look unsuccessful.
+    logPaymentError("Seller payout notification failed after transfer completion", notificationError, {
+      saleTransactionId: input.saleTransactionId,
+      transferId,
+    });
+  }
 
   return { success: true, transferId };
 }
