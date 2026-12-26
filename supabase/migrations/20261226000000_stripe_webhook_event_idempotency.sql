@@ -24,6 +24,7 @@ alter table public.stripe_webhook_events enable row level security;
 drop function if exists public.claim_stripe_webhook_event(text, text);
 drop function if exists public.complete_stripe_webhook_event(text);
 drop function if exists public.fail_stripe_webhook_event(text, text);
+drop function if exists public.renew_stripe_webhook_event(text, uuid);
 
 create function public.claim_stripe_webhook_event(
   p_event_id text,
@@ -59,6 +60,25 @@ begin
   return v_claimed_token;
 end;
 $$;
+
+create function public.renew_stripe_webhook_event(
+  p_event_id text,
+  p_claim_token uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $
+begin
+  update public.stripe_webhook_events
+     set locked_at = now()
+   where event_id = p_event_id
+     and claim_token = p_claim_token
+     and status = 'processing';
+  return found;
+end;
+$;
 
 create function public.complete_stripe_webhook_event(
   p_event_id text,
@@ -111,8 +131,10 @@ $$;
 revoke all on public.stripe_webhook_events from anon, authenticated;
 revoke all on function public.claim_stripe_webhook_event(text, text) from public, anon, authenticated;
 revoke all on function public.complete_stripe_webhook_event(text, uuid) from public, anon, authenticated;
+revoke all on function public.renew_stripe_webhook_event(text, uuid) from public, anon, authenticated;
 revoke all on function public.fail_stripe_webhook_event(text, uuid, text) from public, anon, authenticated;
 grant select, insert, update on public.stripe_webhook_events to service_role;
 grant execute on function public.claim_stripe_webhook_event(text, text) to service_role;
 grant execute on function public.complete_stripe_webhook_event(text, uuid) to service_role;
+grant execute on function public.renew_stripe_webhook_event(text, uuid) to service_role;
 grant execute on function public.fail_stripe_webhook_event(text, uuid, text) to service_role;
