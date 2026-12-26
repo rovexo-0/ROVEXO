@@ -15,6 +15,7 @@ import {
   claimStripeWebhookEvent,
   completeStripeWebhookEvent,
   failStripeWebhookEvent,
+  renewStripeWebhookEvent,
 } from "@/lib/stripe/webhook-idempotency";
 import {
   reverseFailedStripeTransfer,
@@ -250,8 +251,33 @@ export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<voi
     return;
   }
 
+  let leaseLost = false;
+  let renewalRunning = false;
+  const renewalTimer = setInterval(() => {
+    if (renewalRunning || leaseLost) return;
+    renewalRunning = true;
+    void renewStripeWebhookEvent(event.id, claimToken)
+      .then((renewed) => {
+        if (!renewed) leaseLost = true;
+      })
+      .catch((renewalError) => {
+        leaseLost = true;
+        logPaymentError("Stripe webhook lease renewal failed", renewalError, {
+          eventId: event.id,
+          eventType: event.type,
+        });
+      })
+      .finally(() => {
+        renewalRunning = false;
+      });
+  }, 60_000);
+  renewalTimer.unref?.();
+
   try {
     await processStripeWebhookEvent(event);
+    if (leaseLost) {
+      throw new Error("Stripe webhook processing lease was lost; retry required.");
+    }
     await completeStripeWebhookEvent(event.id, claimToken);
     logStripeWebhookEvent("Event processed", { eventId: event.id, eventType: event.type });
   } catch (error) {
@@ -272,5 +298,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<voi
       });
     }
     throw error;
+  } finally {
+    clearInterval(renewalTimer);
   }
 }
