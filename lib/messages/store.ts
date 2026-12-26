@@ -197,7 +197,7 @@ export async function appendMessage(input: {
           ? {
               to: recipientProfile.email,
               subject: "New ROVEXO message",
-              body: `${input.content.slice(0, 500)}\\n\\nOpen: /messages/${input.conversationId}`,
+              body: `${input.content.slice(0, 500)}\n\nOpen: /messages/${input.conversationId}`,
             }
           : undefined,
       });
