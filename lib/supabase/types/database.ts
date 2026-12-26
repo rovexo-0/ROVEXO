@@ -4330,6 +4330,8 @@ export type Database = {
           id: string
           order_number: string | null
           payout_available_at: string | null
+          payout_attempt_key: string | null
+          payout_transfer_id: string | null
           payout_hold: boolean
           product_image_url: string | null
           product_title: string
@@ -4352,6 +4354,8 @@ export type Database = {
           id?: string
           order_number?: string | null
           payout_available_at?: string | null
+          payout_attempt_key?: string | null
+          payout_transfer_id?: string | null
           payout_hold?: boolean
           product_image_url?: string | null
           product_title: string
@@ -4374,6 +4378,8 @@ export type Database = {
           id?: string
           order_number?: string | null
           payout_available_at?: string | null
+          payout_attempt_key?: string | null
+          payout_transfer_id?: string | null
           payout_hold?: boolean
           product_image_url?: string | null
           product_title?: string
