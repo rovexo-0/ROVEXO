@@ -168,6 +168,7 @@ export async function processAutomaticSellerPayouts(): Promise<number> {
     .select("id, user_id, order_number, amount, description, payout_available_at")
     .eq("type", "sale")
     .eq("status", "pending")
+    .eq("payout_hold", false)
     .is("stripe_transfer_id", null)
     .lte("payout_available_at", now)
     .order("payout_available_at", { ascending: true })
