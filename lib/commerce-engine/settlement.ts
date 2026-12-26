@@ -171,75 +171,90 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     return { released: false, reason: "transfer_failed" };
   }
 
-  // Only record the PENDING → AVAILABLE → RELEASED lifecycle after Stripe
-  // confirms the transfer and the atomic wallet RPC commits it.
-  await recordEscrowEvent({
-    orderId: order.id,
-    sellerId: sale.user_id,
-    eventType: "moved_to_available",
-    fromState: "pending",
-    toState: "available",
-    amount,
-    reason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
-    correlationId: sale.id,
-  });
-  if (requireTimer) {
+  // The wallet debit, Stripe transfer ID and core escrow lifecycle are already
+  // committed atomically by complete_seller_payout. Analytics/audit/notifications
+  // are secondary and must not turn a successful payment into a reported failure.
+  try {
+    await recordEscrowEvent({
+      orderId: order.id,
+      sellerId: sale.user_id,
+      eventType: "moved_to_available",
+      fromState: "pending",
+      toState: "available",
+      amount,
+      reason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
+      correlationId: sale.id,
+    });
+    if (requireTimer) {
+      await emitCommerceEvent({
+        event: "AUTO_RELEASE",
+        orderId: order.id,
+        userId: sale.user_id,
+        amount,
+        rule: "delivered_plus_24h",
+        result: "available",
+        correlationId: sale.id,
+      });
+    }
     await emitCommerceEvent({
-      event: "AUTO_RELEASE",
+      event: "SELLER_AVAILABLE",
       orderId: order.id,
       userId: sale.user_id,
       amount,
-      rule: "delivered_plus_24h",
+      rule: requireTimer ? "auto_release_delivered_24h" : "buyer_confirm_release",
       result: "available",
       correlationId: sale.id,
     });
+
+    await recordEscrowEvent({
+      orderId: order.id,
+      sellerId: sale.user_id,
+      eventType: "hold_released",
+      fromState: "available",
+      toState: "released",
+      amount,
+      reason: "connect_transfer",
+      correlationId: sale.id,
+      metadata: { transferId: result.transferId },
+    });
+    await emitCommerceEvent({
+      event: "SELLER_PAID",
+      orderId: order.id,
+      userId: sale.user_id,
+      amount,
+      rule: "connect_payout",
+      result: "released",
+      metadata: { transferId: result.transferId },
+    });
+    await recordCommerceAudit({
+      event: "escrow.released",
+      orderId: order.id,
+      userId: sale.user_id,
+      rule: requireTimer ? "auto_release_after_delivery" : "buyer_confirm",
+      result: "released",
+      amount,
+      metadata: { transferId: result.transferId },
+    });
+  } catch (postCommitError) {
+    console.error(
+      "[commerce-engine] payout committed; secondary escrow analytics/audit action failed",
+      { saleId: sale.id, transferId: result.transferId, error: postCommitError instanceof Error ? postCommitError.message : String(postCommitError) },
+    );
   }
-  await emitCommerceEvent({
-    event: "SELLER_AVAILABLE",
-    orderId: order.id,
-    userId: sale.user_id,
-    amount,
-    rule: requireTimer ? "auto_release_delivered_24h" : "buyer_confirm_release",
-    result: "available",
-    correlationId: sale.id,
-  });
 
-  await recordEscrowEvent({
-    orderId: order.id,
-    sellerId: sale.user_id,
-    eventType: "hold_released",
-    fromState: "available",
-    toState: "released",
-    amount,
-    reason: "connect_transfer",
-    correlationId: sale.id,
-    metadata: { transferId: result.transferId },
-  });
-  await emitCommerceEvent({
-    event: "SELLER_PAID",
-    orderId: order.id,
-    userId: sale.user_id,
-    amount,
-    rule: "connect_payout",
-    result: "released",
-    metadata: { transferId: result.transferId },
-  });
-  await recordCommerceAudit({
-    event: "escrow.released",
-    orderId: order.id,
-    userId: sale.user_id,
-    rule: requireTimer ? "auto_release_after_delivery" : "buyer_confirm",
-    result: "released",
-    amount,
-    metadata: { transferId: result.transferId },
-  });
-
-  void notifySellerFundsReleased({
-    sellerId: sale.user_id,
-    orderId: order.id,
-    orderNumber: sale.order_number ?? order.order_number,
-    amount,
-  });
+  try {
+    await notifySellerFundsReleased({
+      sellerId: sale.user_id,
+      orderId: order.id,
+      orderNumber: sale.order_number ?? order.order_number,
+      amount,
+    });
+  } catch (notificationError) {
+    console.error(
+      "[commerce-engine] payout committed; seller notification failed",
+      { saleId: sale.id, error: notificationError instanceof Error ? notificationError.message : String(notificationError) },
+    );
+  }
 
   return { released: true, reason: "released" };
 }
