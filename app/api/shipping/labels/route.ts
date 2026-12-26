@@ -71,7 +71,7 @@ export async function GET(request: Request) {
 
   let labelQuery = admin
     .from("shipping_labels_v1")
-    .select("pdf_storage_path, tracking_number, carrier, provider, shipment_parcel_id")
+    .select("pdf_storage_path, label_url, tracking_number, carrier, provider, shipment_parcel_id")
     .eq("shipping_record_id", recordId);
 
   if (parcelId) {
@@ -85,16 +85,19 @@ export async function GET(request: Request) {
 
   const label = labelRow as {
     pdf_storage_path?: string | null;
+    label_url?: string | null;
     tracking_number?: string | null;
     carrier?: string | null;
     provider?: string | null;
   } | null;
 
-  if (!label?.pdf_storage_path) {
+  if (!label?.pdf_storage_path && !label?.label_url) {
     return NextResponse.json({ error: "Label not found." }, { status: 404 });
   }
 
-  const signedUrl = await getShippingLabelSignedUrl(label.pdf_storage_path);
+  const signedUrl = label.pdf_storage_path
+    ? await getShippingLabelSignedUrl(label.pdf_storage_path)
+    : label.label_url;
 
   if (!signedUrl) {
     return NextResponse.json({ error: "Unable to access shipping label." }, { status: 404 });
