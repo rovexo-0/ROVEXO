@@ -18,6 +18,7 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("pg_advisory_xact_lock");
     expect(migration).toContain("for update");
     expect(sales).toContain('rpc("credit_seller_sale_atomic"');
+    expect(sales).toContain("sellerAmount: roundMoney(itemPrice)");
     expect(sales).not.toContain(".from(" + '"wallets"' + ").update");
   });
 
