@@ -155,7 +155,7 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
         );
       }
 
-      const transfer = await stripe.transfers.retrieve(saleTx.stripe_transfer_id);
+      const transfer = await stripe.transfers.retrieve(externalTransferId);
       stripeAmountReversed = Math.round(Number(transfer.amount_reversed ?? 0)) / 100;
       if (stripeAmountReversed < Number(saleTx.amount)) {
         throw new Error("Stripe seller transfer is not fully reversed yet; wallet refund remains blocked.");
