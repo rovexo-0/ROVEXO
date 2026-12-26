@@ -86,12 +86,12 @@ begin
 
   insert into public.messages (
     conversation_id, sender_id, sender_role, content, kind, status,
-    reply_to_id, moderation_decision, moderation_warning, delivered_at
+    reply_to_id, moderation_decision, moderation_warning
   )
   values (
     p_conversation_id, p_sender_id, v_sender_role, p_content,
     coalesce(p_kind, 'text'), 'sent', p_reply_to_id,
-    p_moderation_decision, p_moderation_warning, now()
+    p_moderation_decision, p_moderation_warning
   )
   returning * into v_message;
 
