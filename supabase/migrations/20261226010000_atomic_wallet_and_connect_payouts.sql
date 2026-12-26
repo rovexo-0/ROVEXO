@@ -304,6 +304,10 @@ begin
     return false;
   end if;
 
+  if abs(round(p_amount, 2) - v_sale.amount) > 0.01 then
+    raise exception 'Seller refund amount does not match the sale ledger amount';
+  end if;
+
   -- Never refund a sale while an external Stripe transfer may be in flight.
   -- This intentionally fails closed; a stale claim must be reconciled before
   -- the refund is retried, otherwise a late Stripe success could pay a refunded sale.
