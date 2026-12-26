@@ -52,63 +52,28 @@ export async function releaseSellerPendingBalances(): Promise<number> {
 
 export async function refundSellerForOrder(orderId: string, sellerId: string): Promise<void> {
   const admin = createAdminClient();
-  const { data: order } = await admin
+  const { data: order, error: orderError } = await admin
     .from("orders")
     .select("order_number, item_price")
     .eq("id", orderId)
     .maybeSingle();
 
-  if (!order) {
-    return;
-  }
-
-  const { data: saleTx } = await admin
-    .from("wallet_transactions")
-    .select("*")
-    .eq("user_id", sellerId)
-    .eq("order_number", order.order_number)
-    .eq("type", "sale")
-    .maybeSingle();
+  if (orderError) throw new Error(`Unable to load order for seller refund: ${orderError.message}`);
+  if (!order) return;
 
   const { sellerAmount } = calculateSellerNetAmount(Number(order.item_price));
-  const wallet = await ensureWallet(sellerId);
-  if (!wallet) {
-    return;
-  }
-
-  if (saleTx?.status === "pending" && !saleTx.stripe_transfer_id) {
-    await admin
-      .from("wallets")
-      .update({
-        pending_balance: Math.max(0, roundMoney(Number(wallet.pending_balance) - sellerAmount)),
-      })
-      .eq("id", wallet.id);
-  } else if (saleTx?.status === "completed" && saleTx.stripe_transfer_id) {
-    // Transfer already sent to Connect; ledger refund entry only (Stripe reversal handled separately).
-  } else if (saleTx?.status === "completed") {
-    await admin
-      .from("wallets")
-      .update({
-        available_balance: Math.max(0, roundMoney(Number(wallet.available_balance) - sellerAmount)),
-      })
-      .eq("id", wallet.id);
-  }
-
-  if (saleTx) {
-    await admin
-      .from("wallet_transactions")
-      .update({ status: "refunded" })
-      .eq("id", saleTx.id);
-  }
-
-  await admin.from("wallet_transactions").insert({
-    wallet_id: wallet.id,
-    user_id: sellerId,
-    order_number: order.order_number,
-    product_title: `Refund — ${order.order_number}`,
-    amount: -sellerAmount,
-    status: "completed",
-    type: "refund",
-    description: `order:${orderId}`,
+  const { data: refunded, error } = await admin.rpc("refund_seller_sale_atomic", {
+    p_order_id: orderId,
+    p_seller_id: sellerId,
+    p_order_number: order.order_number,
+    p_product_title: `Refund — ${order.order_number}`,
+    p_amount: sellerAmount,
   });
+
+  if (error) {
+    throw new Error(`Unable to atomically refund seller wallet: ${error.message}`);
+  }
+  if (refunded !== true) {
+    throw new Error("Seller sale ledger entry was not found for refund.");
+  }
 }
