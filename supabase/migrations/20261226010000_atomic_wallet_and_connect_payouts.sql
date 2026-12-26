@@ -1,0 +1,245 @@
+-- Atomic wallet ledger operations and seller Connect payout claims.
+-- All money mutations run inside PostgreSQL transactions; Stripe calls remain outside
+-- the transaction and use a stable Stripe idempotency key per sale ledger row.
+
+alter table public.wallet_transactions
+  add column if not exists payout_claim_token uuid,
+  add column if not exists payout_claimed_at timestamptz;
+
+create index if not exists wallet_transactions_due_payout_idx
+  on public.wallet_transactions (payout_available_at, created_at)
+  where type = 'sale' and status = 'pending' and stripe_transfer_id is null;
+
+create or replace function public.credit_seller_sale_atomic(
+  p_seller_id uuid,
+  p_order_number text,
+  p_product_title text,
+  p_product_image_url text,
+  p_amount numeric,
+  p_payout_available_at timestamptz,
+  p_description text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_wallet_id uuid;
+  v_transaction_id uuid;
+begin
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'Sale amount must be positive';
+  end if;
+  if p_seller_id is null or nullif(trim(p_order_number), '') is null then
+    raise exception 'Seller and order number are required';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_seller_id::text || ':' || p_order_number, 0));
+
+  select id into v_wallet_id
+    from public.wallets
+   where user_id = p_seller_id
+   for update;
+
+  if v_wallet_id is null then
+    insert into public.wallets (user_id) values (p_seller_id)
+    returning id into v_wallet_id;
+  end if;
+
+  select id into v_transaction_id
+    from public.wallet_transactions
+   where user_id = p_seller_id
+     and order_number = p_order_number
+     and type = 'sale'
+   limit 1;
+
+  if v_transaction_id is not null then
+    return v_transaction_id;
+  end if;
+
+  insert into public.wallet_transactions (
+    wallet_id, user_id, order_number, product_title, product_image_url,
+    amount, fee_amount, status, type, payout_available_at, description
+  )
+  values (
+    v_wallet_id, p_seller_id, p_order_number, p_product_title, p_product_image_url,
+    round(p_amount, 2), 0, 'pending', 'sale', p_payout_available_at, p_description
+  )
+  returning id into v_transaction_id;
+
+  update public.wallets
+     set pending_balance = pending_balance + round(p_amount, 2),
+         updated_at = now()
+   where id = v_wallet_id;
+
+  return v_transaction_id;
+end;
+$$;
+
+create or replace function public.claim_seller_payout(p_sale_transaction_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_token uuid := gen_random_uuid();
+begin
+  update public.wallet_transactions
+     set payout_claim_token = v_token,
+         payout_claimed_at = now()
+   where id = p_sale_transaction_id
+     and type = 'sale'
+     and status = 'pending'
+     and stripe_transfer_id is null
+     and payout_available_at is not null
+     and payout_available_at <= now()
+     and (
+       payout_claim_token is null
+       or payout_claimed_at < now() - interval '10 minutes'
+     );
+
+  if not found then
+    return null;
+  end if;
+  return v_token;
+end;
+$$;
+
+create or replace function public.complete_seller_payout(
+  p_sale_transaction_id uuid,
+  p_claim_token uuid,
+  p_stripe_transfer_id text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_sale public.wallet_transactions%rowtype;
+  v_pending numeric(12,2);
+begin
+  if nullif(trim(p_stripe_transfer_id), '') is null then
+    raise exception 'Stripe transfer id is required';
+  end if;
+
+  select * into v_sale
+    from public.wallet_transactions
+   where id = p_sale_transaction_id
+   for update;
+
+  if not found then
+    return false;
+  end if;
+
+  if v_sale.status = 'completed' and v_sale.stripe_transfer_id = p_stripe_transfer_id then
+    return true;
+  end if;
+
+  if v_sale.type <> 'sale'
+     or v_sale.status <> 'pending'
+     or v_sale.stripe_transfer_id is not null
+     or v_sale.payout_claim_token is distinct from p_claim_token then
+    return false;
+  end if;
+
+  select pending_balance into v_pending
+    from public.wallets
+   where id = v_sale.wallet_id
+   for update;
+
+  if not found or v_pending < v_sale.amount then
+    raise exception 'Pending wallet balance is insufficient for payout';
+  end if;
+
+  update public.wallets
+     set pending_balance = pending_balance - v_sale.amount,
+         updated_at = now()
+   where id = v_sale.wallet_id;
+
+  update public.wallet_transactions
+     set status = 'completed',
+         stripe_transfer_id = p_stripe_transfer_id,
+         description = coalesce(description, '') || '|transfer:' || p_stripe_transfer_id,
+         payout_claim_token = null,
+         payout_claimed_at = null
+   where id = p_sale_transaction_id;
+
+  return true;
+end;
+$$;
+
+create or replace function public.release_seller_payout_claim(
+  p_sale_transaction_id uuid,
+  p_claim_token uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.wallet_transactions
+     set payout_claim_token = null,
+         payout_claimed_at = null
+   where id = p_sale_transaction_id
+     and status = 'pending'
+     and payout_claim_token = p_claim_token;
+  return found;
+end;
+$$;
+
+create or replace function public.replace_wallet_bank_account_atomic(
+  p_user_id uuid,
+  p_account_holder_name text,
+  p_last_digits text,
+  p_sort_code text,
+  p_account_number text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_method_id uuid;
+begin
+  if p_user_id is null or nullif(trim(p_account_holder_name), '') is null
+     or length(coalesce(p_last_digits, '')) <> 4
+     or nullif(p_sort_code, '') is null
+     or nullif(p_account_number, '') is null then
+    raise exception 'Invalid bank account details';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text || ':bank_account', 0));
+
+  delete from public.withdraw_methods
+   where user_id = p_user_id and provider = 'bank_account';
+
+  insert into public.withdraw_methods (
+    user_id, provider, label, last_digits, connected, is_default,
+    account_holder_name, sort_code, account_number
+  )
+  values (
+    p_user_id, 'bank_account', 'Bank account', p_last_digits, true, true,
+    p_account_holder_name, p_sort_code, p_account_number
+  )
+  returning id into v_method_id;
+
+  return v_method_id;
+end;
+$$;
+
+revoke all on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) from public, anon, authenticated;
+revoke all on function public.claim_seller_payout(uuid) from public, anon, authenticated;
+revoke all on function public.complete_seller_payout(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.release_seller_payout_claim(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) from public, anon, authenticated;
+
+grant execute on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) to service_role;
+grant execute on function public.claim_seller_payout(uuid) to service_role;
+grant execute on function public.complete_seller_payout(uuid, uuid, text) to service_role;
+grant execute on function public.release_seller_payout_claim(uuid, uuid) to service_role;
+grant execute on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) to service_role;
