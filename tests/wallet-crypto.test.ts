@@ -25,6 +25,12 @@ describe("bank details column encryption", () => {
       expect(isBankEncryptionConfigured()).toBe(true);
     });
 
+    it("rejects malformed base64 instead of accepting Node's permissive decoding", async () => {
+      process.env.BANK_DETAILS_ENCRYPTION_KEY = `${KEY.slice(0, 10)}!${KEY.slice(11)}`;
+      const { isBankEncryptionConfigured } = await loadModule();
+      expect(isBankEncryptionConfigured()).toBe(false);
+    });
+
     it("round-trips a value and does not store plaintext", async () => {
       const { encryptSensitive, decryptSensitive } = await loadModule();
       const secret = "12345678";
