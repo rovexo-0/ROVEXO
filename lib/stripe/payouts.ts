@@ -87,12 +87,21 @@ export async function transferSalePayoutToConnect(input: {
     };
   }
 
+  const payoutAttemptKey = payoutAttemptKey;
+  if (!payoutAttemptKey) {
+    await admin.rpc("release_seller_payout_claim", {
+      p_sale_transaction_id: input.saleTransactionId,
+      p_claim_token: claimToken,
+    });
+    return {
+      success: false,
+      error: "Payout attempt is missing its durable Stripe idempotency key.",
+      retryable: true,
+    };
+  }
+
   let transferId: string;
   try {
-    if (!claimedSale.payout_attempt_key) {
-      throw new Error("Payout attempt is missing its durable Stripe idempotency key.");
-    }
-
     // Reuse an already-created external transfer after a prior database
     // completion failure. The attempt ID is durable before wallet settlement.
     if (claimedSale.payout_transfer_id) {
