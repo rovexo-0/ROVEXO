@@ -212,7 +212,8 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
       break;
     }
     case "transfer.reversed": {
-      await reverseFailedStripeTransfer((event.data.object as Stripe.Transfer).id);
+      const transfer = event.data.object as Stripe.Transfer;
+      await reverseFailedStripeTransfer(transfer.id, transfer.amount_reversed ?? 0);
       break;
     }
     case "charge.dispute.created": {
