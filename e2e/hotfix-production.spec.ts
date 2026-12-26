@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { hasIsolatedE2EDatabase } from "./helpers/safe-database";
+import { hasSafeE2ETarget } from "./helpers/safe-database";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -87,7 +87,7 @@ test.describe.serial("production hotfix validation", () => {
   }
 
   test.beforeAll(async () => {
-    test.skip(!hasIsolatedE2EDatabase(), "Requires an explicitly configured isolated staging Supabase project.");
+    test.skip(!hasSafeE2ETarget(), "Requires an explicitly configured isolated staging Supabase project.");
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );
