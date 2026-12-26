@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processAutomaticSellerPayouts } from "@/lib/stripe/payouts";
 import { calculatePlatformFee } from "@/lib/orders/pricing";
+import { getStripeClient, isStripeConfigured } from "@/lib/stripe/server";
 
 import { DELIVERED_RELEASE_HOURS } from "@/lib/commerce-engine/escrow-constants";
 
@@ -76,13 +77,67 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   if (orderError) throw new Error(`Unable to load order for seller refund: ${orderError.message}`);
   if (!order) return;
 
+  const { data: saleTx, error: saleError } = await admin
+    .from("wallet_transactions")
+    .select("id, amount, status, stripe_transfer_id, stripe_transfer_reversed_amount")
+    .eq("user_id", sellerId)
+    .eq("order_number", order.order_number)
+    .eq("type", "sale")
+    .maybeSingle();
+
+  if (saleError) throw new Error(`Unable to load seller sale ledger for refund: ${saleError.message}`);
+  // Legacy/direct-contact orders may not have a marketplace seller ledger.
+  if (!saleTx) return;
+
   const { sellerAmount } = calculateSellerNetAmount(Number(order.item_price));
+  let stripeAmountReversed: number | null = null;
+
+  if (saleTx.stripe_transfer_id && saleTx.status !== "refunded") {
+    if (isStripeConfigured()) {
+      const stripe = getStripeClient();
+      const transferAmountCents = Math.round(Number(saleTx.amount) * 100);
+      const alreadyReversedCents = Math.round(Number(saleTx.stripe_transfer_reversed_amount ?? 0) * 100);
+
+      if (alreadyReversedCents < transferAmountCents) {
+        await stripe.transfers.createReversal(
+          saleTx.stripe_transfer_id,
+          {
+            amount: transferAmountCents - alreadyReversedCents,
+            metadata: {
+              orderId,
+              sellerId,
+              saleTransactionId: saleTx.id,
+              reason: "seller_refund",
+            },
+          },
+          {
+            // A retry after Stripe succeeded but before the DB commit must reuse
+            // the same reversal, not reverse the same seller funds twice.
+            idempotencyKey: `rovexo-sale-refund-reversal-${saleTx.id}-${transferAmountCents}`,
+          },
+        );
+      }
+
+      const transfer = await stripe.transfers.retrieve(saleTx.stripe_transfer_id);
+      stripeAmountReversed = Math.round(Number(transfer.amount_reversed ?? 0)) / 100;
+      if (stripeAmountReversed < Number(saleTx.amount)) {
+        throw new Error("Stripe seller transfer is not fully reversed yet; wallet refund remains blocked.");
+      }
+    } else if (process.env.NODE_ENV === "production") {
+      throw new Error("Stripe is not configured; cannot reverse the seller's completed Connect transfer.");
+    } else {
+      // Development/test transfers are synthetic and have no Stripe balance to reverse.
+      stripeAmountReversed = Number(saleTx.amount);
+    }
+  }
+
   const { data: refunded, error } = await admin.rpc("refund_seller_sale_atomic", {
     p_order_id: orderId,
     p_seller_id: sellerId,
     p_order_number: order.order_number,
     p_product_title: `Refund — ${order.order_number}`,
     p_amount: sellerAmount,
+    p_stripe_amount_reversed: stripeAmountReversed,
   });
 
   if (error) {
