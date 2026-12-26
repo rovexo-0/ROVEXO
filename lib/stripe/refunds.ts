@@ -3,6 +3,7 @@ import { getStripeClient, isStripeConfigured } from "@/lib/stripe/server";
 import { applyOrderRefundLifecycle } from "@/lib/orders/refund-lifecycle.server";
 import { mapStripeRefundStatus } from "@/lib/orders/refund-status";
 import { CommerceEngine } from "@/lib/commerce-engine";
+import { holdSellerSaleForRefund } from "@/lib/wallet/sales";
 
 async function reconcileSellerFundsForRefund(input: {
   order: {
@@ -35,6 +36,7 @@ async function reconcileSellerFundsForRefund(input: {
 
   // Pending, failed, or partial refunds are not permission to debit the seller.
   // Keep escrow blocked until the full refund or a manual partial allocation is resolved.
+  await holdSellerSaleForRefund(input.order.order_number, input.order.seller_id);
   await CommerceEngine.holdForClaim({
     orderId: input.order.id,
     reason: fullRefund ? "stripe_refund_not_completed" : "partial_refund_requires_seller_allocation_review",
