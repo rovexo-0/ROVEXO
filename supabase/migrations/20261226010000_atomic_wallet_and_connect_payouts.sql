@@ -585,6 +585,27 @@ begin
              least(round(p_stripe_amount_reversed, 2), v_sale.amount)
            )
      where id = v_sale.id;
+  elsif v_sale.status in ('pending', 'failed') and v_sale.payout_transfer_id is not null then
+    -- A transfer attempt was sent to Stripe, but the seller wallet payout
+    -- commit never completed. Full reversal is required; the sale amount is
+    -- still in pending_balance and must be consumed exactly once.
+    if p_stripe_amount_reversed is null
+       or round(p_stripe_amount_reversed, 2) < v_sale.amount then
+      raise exception 'In-flight Stripe payout must be fully reversed before seller refund';
+    end if;
+    if v_wallet.pending_balance < v_sale.amount then
+      raise exception 'Pending balance is insufficient for in-flight payout refund';
+    end if;
+    update public.wallets
+       set pending_balance = pending_balance - v_sale.amount,
+           updated_at = now()
+     where id = v_wallet.id;
+    update public.wallet_transactions
+       set stripe_transfer_reversed_amount = greatest(
+         coalesce(stripe_transfer_reversed_amount, 0),
+         least(round(p_stripe_amount_reversed, 2), v_sale.amount)
+       )
+     where id = v_sale.id;
   elsif v_sale.status = 'completed' and v_sale.stripe_transfer_id is null then
     if v_wallet.available_balance < v_sale.amount then
       raise exception 'Available balance is insufficient for refund';
@@ -628,7 +649,6 @@ begin
 
   update public.wallet_transactions
      set status = 'refunded',
-         payout_transfer_id = null,
          payout_attempt_key = null,
          payout_claim_token = null,
          payout_claimed_at = null
