@@ -10,6 +10,42 @@ alter table public.wallet_transactions
 alter table public.seller_profiles
   add column if not exists stripe_connect_account_id text;
 
+-- Fail before installing uniqueness constraints if legacy data needs reconciliation.
+-- Do not silently delete or merge financial ledger rows in a migration.
+do $
+begin
+  if exists (
+    select stripe_connect_account_id
+      from public.seller_profiles
+     where stripe_connect_account_id is not null
+     group by stripe_connect_account_id
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate Stripe Connect account IDs exist; reconcile seller_profiles before applying atomic wallet migration';
+  end if;
+
+  if exists (
+    select stripe_transfer_id
+      from public.wallet_transactions
+     where stripe_transfer_id is not null
+     group by stripe_transfer_id
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate Stripe transfer IDs exist; reconcile wallet_transactions before applying atomic wallet migration';
+  end if;
+
+  if exists (
+    select user_id, order_number
+      from public.wallet_transactions
+     where type = 'sale' and order_number is not null
+     group by user_id, order_number
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate seller sale ledger rows exist; reconcile wallet_transactions before applying atomic wallet migration';
+  end if;
+end;
+$;
+
 create unique index if not exists seller_profiles_stripe_connect_account_unique
   on public.seller_profiles (stripe_connect_account_id)
   where stripe_connect_account_id is not null;
