@@ -99,6 +99,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(escrow).toContain('.in("status", ["pending", "processing", "completed"])');
     expect(escrow).toContain("Unable to verify refund state before releasing escrow");
     expect(escrow).toContain("Unable to release seller payout hold");
+    expect(escrow).toContain("Retry it even");
+    expect(escrow).toContain("correlationId: input.correlationId ?? input.orderId");
   });
 
   it("replaces encrypted bank details atomically and keeps manual withdrawals fail-closed", () => {
