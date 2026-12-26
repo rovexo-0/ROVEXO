@@ -24,6 +24,8 @@ describe("wallet and Stripe Connect financial safety", () => {
 
   it("claims due payouts and commits the wallet debit with the transfer ledger update atomically", () => {
     expect(migration).toContain("function public.claim_seller_payout");
+    expect(migration).toContain("p_force boolean default false");
+    expect(payouts).toContain("p_force: input.force ?? false");
     expect(migration).toContain("function public.complete_seller_payout");
     expect(migration).toContain("payout_claim_token is null");
     expect(migration).toContain("pending_balance = pending_balance - v_sale.amount");
