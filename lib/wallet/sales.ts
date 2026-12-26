@@ -110,7 +110,12 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
   // Legacy/direct-contact orders may not have a marketplace seller ledger.
   if (!saleTx) return;
 
-  const { sellerAmount } = calculateSellerNetAmount(Number(order.item_price));
+  // Refund the exact seller proceeds recorded in the ledger. This also
+  // reconciles legacy sales created before the buyer-paid platform-fee model.
+  const sellerAmount = roundMoney(Number(saleTx.amount));
+  if (!Number.isFinite(sellerAmount) || sellerAmount <= 0) {
+    throw new Error("Seller sale ledger contains an invalid refund amount.");
+  }
   let stripeAmountReversed: number | null = null;
 
   if (saleTx.stripe_transfer_id && saleTx.status !== "refunded") {
