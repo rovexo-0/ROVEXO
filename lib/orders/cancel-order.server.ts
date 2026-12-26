@@ -264,6 +264,12 @@ export async function cancelBuyerOrder(input: {
     if ("error" in refundResult) {
       return { success: false, error: refundResult.error };
     }
+    if (!refundResult.refundedAt) {
+      return {
+        success: false,
+        error: "The payment refund is still processing. The order remains on hold until Stripe confirms completion.",
+      };
+    }
     stripeRefundId = refundResult.refundId;
   }
 
