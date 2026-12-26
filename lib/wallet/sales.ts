@@ -7,6 +7,21 @@ import { DELIVERED_RELEASE_HOURS } from "@/lib/commerce-engine/escrow-constants"
 /** @deprecated Use DELIVERED_RELEASE_HOURS from commerce-engine/escrow-constants (24h). */
 export const PENDING_HOLD_HOURS = DELIVERED_RELEASE_HOURS;
 
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function calculateSellerNetAmount(itemPrice: number): {
+  platformFee: number;
+  sellerAmount: number;
+} {
+  const platformFee = calculatePlatformFee(itemPrice);
+  return {
+    platformFee,
+    sellerAmount: roundMoney(itemPrice - platformFee),
+  };
+}
+
 /**
  * Credits the seller's pending wallet balance and inserts its sale ledger row
  * in one database transaction. The RPC serializes duplicate order fulfilment.
