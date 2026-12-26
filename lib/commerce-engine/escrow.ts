@@ -264,7 +264,7 @@ export async function releaseHoldForClaim(input: {
     const admin = createAdminClient();
     const { data: order } = await admin
       .from("orders")
-      .select("id, order_number, seller_id, delivered_at, status")
+      .select("id, order_number, seller_id, delivered_at, status, refund_status")
       .eq("id", input.orderId)
       .maybeSingle();
     if (!order) return;
