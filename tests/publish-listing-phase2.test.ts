@@ -168,7 +168,7 @@ describe("AI category recovery bridge", () => {
     ];
     draft.title = "Nike Air Max Trainers";
     draft.description = "White trainers in good condition.";
-    draft.categoryPath = resolveCategoryPathBySlugs(["shoes", "trainers", "nike"]);
+    draft.categoryPath = resolveCategoryPathBySlugs(["shoes", "trainers"]);
     draft.brand = "Nike";
     draft.color = "White";
     draft.size = "UK 8";
