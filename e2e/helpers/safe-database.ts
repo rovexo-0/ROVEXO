@@ -47,18 +47,16 @@ export function assertIsolatedE2EDatabase(): void {
 export function hasSafeE2ETarget(): boolean {
   if (!hasIsolatedE2EDatabase()) return false;
 
-  const rawBaseUrl = process.env.PLAYWRIGHT_BASE_URL?.trim() || "http://127.0.0.1:13025";
-  const allowedHost = process.env.ROVEXO_E2E_ALLOWED_HOST?.trim().toLowerCase() ?? "";
-  const productionBaseUrl = process.env.ROVEXO_PRODUCTION_BASE_URL?.trim() ?? "";
+  // Playwright config intentionally binds only to the managed local server.
+  // Remote origins are not supported for destructive E2E execution.
+  const port =
+    process.env.PLAYWRIGHT_ALLOW_REMOTE === "1"
+      ? process.env.PLAYWRIGHT_PORT ?? "13025"
+      : "13025";
 
   try {
-    const target = new URL(rawBaseUrl);
-    const hostname = target.hostname.toLowerCase();
-    if (["localhost", "127.0.0.1", "::1"].includes(hostname)) return true;
-
-    if (!allowedHost || hostname !== allowedHost || !productionBaseUrl) return false;
-    const productionHost = new URL(productionBaseUrl).hostname.toLowerCase();
-    return hostname !== productionHost;
+    const target = new URL(`http://127.0.0.1:${port}`);
+    return target.hostname === "127.0.0.1" && Number(target.port) > 0;
   } catch {
     return false;
   }
