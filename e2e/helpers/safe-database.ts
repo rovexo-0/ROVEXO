@@ -43,3 +43,23 @@ export function assertIsolatedE2EDatabase(): void {
     );
   }
 }
+
+export function hasSafeE2ETarget(): boolean {
+  if (!hasIsolatedE2EDatabase()) return false;
+
+  const rawBaseUrl = process.env.PLAYWRIGHT_BASE_URL?.trim() || "http://127.0.0.1:13025";
+  const allowedHost = process.env.ROVEXO_E2E_ALLOWED_HOST?.trim().toLowerCase() ?? "";
+  const productionBaseUrl = process.env.ROVEXO_PRODUCTION_BASE_URL?.trim() ?? "";
+
+  try {
+    const target = new URL(rawBaseUrl);
+    const hostname = target.hostname.toLowerCase();
+    if (["localhost", "127.0.0.1", "::1"].includes(hostname)) return true;
+
+    if (!allowedHost || hostname !== allowedHost || !productionBaseUrl) return false;
+    const productionHost = new URL(productionBaseUrl).hostname.toLowerCase();
+    return hostname !== productionHost;
+  } catch {
+    return false;
+  }
+}
