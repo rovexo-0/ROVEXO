@@ -67,8 +67,15 @@ export async function listAdminOrders(limit = 50): Promise<AdminOrderRow[]> {
 export async function adminUpdateOrderStatus(
   orderId: string,
   status: OrderStatus,
+  actorId: string,
 ): Promise<boolean> {
   const admin = createAdminClient();
-  const { error } = await admin.from("orders").update({ status }).eq("id", orderId);
-  return !error;
+  const { data, error } = await admin.rpc("admin_transition_order_status", {
+    p_order_id: orderId,
+    p_actor_id: actorId,
+    p_new_status: status,
+  });
+
+  if (error) throw new Error(`Unable to transition order status: ${error.message}`);
+  return data === true;
 }
