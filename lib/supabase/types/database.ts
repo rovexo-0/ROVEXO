@@ -4564,6 +4564,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_transition_order_status: { Args: { p_actor_id: string; p_new_status: Database["public"]["Enums"]["order_status"]; p_order_id: string }; Returns: boolean }
       claim_seller_payout: { Args: { p_sale_transaction_id: string }; Returns: string | null }
       complete_seller_payout: { Args: { p_claim_token: string; p_sale_transaction_id: string; p_stripe_transfer_id: string }; Returns: boolean }
       credit_seller_sale_atomic: { Args: { p_amount: number; p_description: string; p_order_number: string; p_payout_available_at: string | null; p_product_image_url: string; p_product_title: string; p_seller_id: string }; Returns: string }
