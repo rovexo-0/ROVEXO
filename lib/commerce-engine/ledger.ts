@@ -35,7 +35,7 @@ export async function recordEscrowEvent(input: EscrowEventInput): Promise<string
       .select("id")
       .maybeSingle();
     if (error) {
-      if (error.code === "23505") return null;
+      if ((error as { code?: string }).code === "23505") return null;
       console.error("[commerce-engine] escrow event failed", error.message);
       return null;
     }
@@ -71,7 +71,7 @@ export async function recordRefundEvent(input: RefundEventInput): Promise<string
       .select("id")
       .single();
     if (error) {
-      if (error.code === "23505") return null;
+      if ((error as { code?: string }).code === "23505") return null;
       console.error("[commerce-engine] refund event failed", error.message);
       return null;
     }
