@@ -243,3 +243,105 @@ grant execute on function public.claim_seller_payout(uuid) to service_role;
 grant execute on function public.complete_seller_payout(uuid, uuid, text) to service_role;
 grant execute on function public.release_seller_payout_claim(uuid, uuid) to service_role;
 grant execute on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) to service_role;
+
+create or replace function public.refund_seller_sale_atomic(
+  p_order_id uuid,
+  p_seller_id uuid,
+  p_order_number text,
+  p_product_title text,
+  p_amount numeric
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_sale public.wallet_transactions%rowtype;
+  v_wallet public.wallets%rowtype;
+  v_amount numeric(12,2);
+begin
+  v_amount := round(p_amount, 2);
+  if p_order_id is null or p_seller_id is null or nullif(trim(p_order_number), '') is null
+     or v_amount is null or v_amount <= 0 then
+    raise exception 'Invalid seller refund input';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_seller_id::text || ':' || p_order_number, 0));
+
+  select * into v_sale
+    from public.wallet_transactions
+   where user_id = p_seller_id
+     and order_number = p_order_number
+     and type = 'sale'
+   for update;
+
+  if not found then
+    return false;
+  end if;
+
+  if exists (
+    select 1 from public.wallet_transactions
+     where user_id = p_seller_id
+       and order_number = p_order_number
+       and type = 'refund'
+  ) then
+    return true;
+  end if;
+
+  select * into v_wallet
+    from public.wallets
+   where id = v_sale.wallet_id
+   for update;
+
+  if not found then
+    raise exception 'Seller wallet not found';
+  end if;
+
+  if v_sale.status = 'pending' and v_sale.stripe_transfer_id is null then
+    if v_wallet.pending_balance < v_sale.amount then
+      raise exception 'Pending balance is insufficient for refund';
+    end if;
+    update public.wallets
+       set pending_balance = pending_balance - v_sale.amount,
+           updated_at = now()
+     where id = v_wallet.id;
+  elsif v_sale.status = 'completed' and v_sale.stripe_transfer_id is null then
+    if v_wallet.available_balance < v_sale.amount then
+      raise exception 'Available balance is insufficient for refund';
+    end if;
+    update public.wallets
+       set available_balance = available_balance - v_sale.amount,
+           updated_at = now()
+     where id = v_wallet.id;
+  elsif v_sale.status = 'completed' and v_sale.stripe_transfer_id is not null then
+    -- Stripe transfer reversal is a separate external operation. Do not mutate
+    -- balances here; retain the transfer id for reconciliation.
+    null;
+  elsif v_sale.status = 'refunded' then
+    return true;
+  else
+    raise exception 'Sale cannot be refunded from current state';
+  end if;
+
+  update public.wallet_transactions
+     set status = 'refunded',
+         payout_claim_token = null,
+         payout_claimed_at = null
+   where id = v_sale.id;
+
+  insert into public.wallet_transactions (
+    wallet_id, user_id, order_number, product_title, amount, status, type, description
+  )
+  values (
+    v_wallet.id, p_seller_id, p_order_number,
+    'Refund — ' || p_order_number, -v_amount, 'completed', 'refund',
+    'order:' || p_order_id::text
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) from public, anon, authenticated;
+grant execute on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) to service_role;
