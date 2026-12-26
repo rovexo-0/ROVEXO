@@ -69,7 +69,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 begin
   update public.stripe_webhook_events
      set locked_at = now()
@@ -78,7 +78,7 @@ begin
      and status = 'processing';
   return found;
 end;
-$;
+$$;
 
 create function public.complete_stripe_webhook_event(
   p_event_id text,
