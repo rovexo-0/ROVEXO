@@ -4,7 +4,8 @@
 
 alter table public.wallet_transactions
   add column if not exists payout_claim_token uuid,
-  add column if not exists payout_claimed_at timestamptz;
+  add column if not exists payout_claimed_at timestamptz,
+  add column if not exists stripe_transfer_reversed_amount numeric(12,2) not null default 0;
 
 create index if not exists wallet_transactions_due_payout_idx
   on public.wallet_transactions (payout_available_at, created_at)
@@ -353,7 +354,12 @@ $$;
 revoke all on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) from public, anon, authenticated;
 grant execute on function public.refund_seller_sale_atomic(uuid, uuid, text, text, numeric) to service_role;
 
-create or replace function public.restore_reversed_seller_transfer_atomic(p_stripe_transfer_id text)
+drop function if exists public.restore_reversed_seller_transfer_atomic(text);
+
+create function public.restore_reversed_seller_transfer_atomic(
+  p_stripe_transfer_id text,
+  p_amount_reversed numeric
+)
 returns boolean
 language plpgsql
 security definer
@@ -361,9 +367,12 @@ set search_path = public
 as $$
 declare
   v_sale public.wallet_transactions%rowtype;
+  v_cumulative_reversed numeric(12,2);
+  v_delta numeric(12,2);
 begin
-  if nullif(trim(p_stripe_transfer_id), '') is null then
-    raise exception 'Stripe transfer id is required';
+  if nullif(trim(p_stripe_transfer_id), '') is null
+     or p_amount_reversed is null or p_amount_reversed <= 0 then
+    raise exception 'Stripe transfer id and positive reversed amount are required';
   end if;
 
   select * into v_sale
@@ -376,30 +385,41 @@ begin
     return false;
   end if;
 
-  -- A reversed transfer is reconciled to pending funds but deliberately marked
-  -- failed so the automatic payout runner cannot recreate it without review.
-  if v_sale.status = 'failed' then
+  -- A refund has already consumed the seller liability; never re-credit it.
+  if v_sale.status = 'refunded' then
     return true;
   end if;
-  if v_sale.status <> 'completed' then
+  if v_sale.status not in ('completed', 'failed') then
     return false;
   end if;
 
-  update public.wallets
-     set pending_balance = pending_balance + v_sale.amount,
-         updated_at = now()
-   where id = v_sale.wallet_id;
+  v_cumulative_reversed := least(round(p_amount_reversed, 2), v_sale.amount);
+  v_delta := greatest(0, v_cumulative_reversed - coalesce(v_sale.stripe_transfer_reversed_amount, 0));
+
+  if v_delta > 0 then
+    update public.wallets
+       set pending_balance = pending_balance + v_delta,
+           updated_at = now()
+     where id = v_sale.wallet_id;
+  end if;
 
   update public.wallet_transactions
      set status = 'failed',
+         stripe_transfer_reversed_amount = greatest(
+           coalesce(stripe_transfer_reversed_amount, 0),
+           v_cumulative_reversed
+         ),
          payout_claim_token = null,
          payout_claimed_at = null,
-         description = coalesce(description, '') || '|transfer_reversed:' || p_stripe_transfer_id
+         description = case
+           when description like '%|transfer_reversed:%' then description
+           else coalesce(description, '') || '|transfer_reversed:' || p_stripe_transfer_id
+         end
    where id = v_sale.id;
 
   return true;
 end;
 $$;
 
-revoke all on function public.restore_reversed_seller_transfer_atomic(text) from public, anon, authenticated;
-grant execute on function public.restore_reversed_seller_transfer_atomic(text) to service_role;
+revoke all on function public.restore_reversed_seller_transfer_atomic(text, numeric) from public, anon, authenticated;
+grant execute on function public.restore_reversed_seller_transfer_atomic(text, numeric) to service_role;
