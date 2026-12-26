@@ -31,6 +31,9 @@ describe("wallet and Stripe Connect financial safety", () => {
 
   it("claims due payouts and commits the wallet debit with the transfer ledger update atomically", () => {
     expect(migration).toContain("function public.claim_seller_payout");
+    expect(migration).toContain("payout_attempt_key = coalesce");
+    expect(migration).toContain("function public.record_seller_payout_transfer_attempt");
+    expect(migration).toContain("function public.complete_seller_payout");
     expect(migration).toContain("p_force boolean default false");
     expect(migration).toContain("payout_hold = false");
     expect(migration).toContain("set payout_hold = true");
@@ -55,6 +58,9 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(settlement).toContain("payout committed; secondary escrow analytics/audit action failed");
     expect(payouts).toContain('rpc("claim_seller_payout"');
     expect(payouts).toContain('rpc("complete_seller_payout"');
+    expect(payouts).toContain("claimedSale.payout_transfer_id");
+    expect(payouts).toContain('rpc("record_seller_payout_transfer_attempt"');
+    expect(payouts).toContain("claimedSale.payout_attempt_key");
     expect(payouts).toContain("rovexo-sale-payout-");
   });
 
@@ -71,6 +77,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(refundSales).toContain("stripe.transfers.retrieve");
     expect(refundSales).toContain("rovexo-sale-refund-reversal-");
     expect(refundSales).toContain("const sellerAmount = roundMoney(Number(saleTx.amount))");
+    expect(refundSales).toContain("saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id");
+    expect(migration).toContain("In-flight Stripe payout must be fully reversed before seller refund");
   });
 
   it("reconciles reversed transfers without automatically resending them", () => {
