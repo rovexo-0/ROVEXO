@@ -72,6 +72,26 @@ export async function transferSalePayoutToConnect(input: {
     return { success: false, error: "Payout is already being processed or is not yet eligible.", retryable: true };
   }
 
+  const { data: claimedSale, error: claimedSaleError } = await admin
+    .from("wallet_transactions")
+    .select("payout_hold, payout_claim_token")
+    .eq("id", input.saleTransactionId)
+    .maybeSingle();
+
+  if (claimedSaleError || !claimedSale || claimedSale.payout_claim_token !== claimToken || claimedSale.payout_hold) {
+    await admin.rpc("release_seller_payout_claim", {
+      p_sale_transaction_id: input.saleTransactionId,
+      p_claim_token: claimToken,
+    });
+    return {
+      success: false,
+      error: claimedSale?.payout_hold
+        ? "Payout is blocked by an active refund or dispute hold."
+        : "Unable to verify the active payout claim.",
+      retryable: !claimedSale?.payout_hold,
+    };
+  }
+
   let transferId: string;
   try {
     if (isStripeConfigured()) {
