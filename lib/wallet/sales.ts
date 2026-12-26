@@ -66,6 +66,24 @@ export async function releaseSellerPendingBalances(): Promise<number> {
   return processAutomaticSellerPayouts();
 }
 
+export async function holdSellerSaleForRefund(
+  orderNumber: string,
+  sellerId: string,
+): Promise<void> {
+  const admin = createAdminClient();
+  const { data: held, error } = await admin.rpc("hold_seller_sale_for_refund", {
+    p_seller_id: sellerId,
+    p_order_number: orderNumber,
+  });
+
+  if (error) {
+    throw new Error(`Unable to hold seller payout for refund: ${error.message}`);
+  }
+  if (held !== true) {
+    throw new Error("Seller sale ledger entry was not found for refund hold.");
+  }
+}
+
 export async function refundSellerForOrder(orderId: string, sellerId: string): Promise<void> {
   const admin = createAdminClient();
   const { data: order, error: orderError } = await admin
