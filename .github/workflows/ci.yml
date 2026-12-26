@@ -9,10 +9,10 @@ on:
 permissions:
   contents: read
 
-# Keep PR validation runs alive; newer PR events must not cancel an in-flight
-# test/build run. Main-branch pushes remain grouped independently.
+# Give each commit its own validation slot so a newer PR update cannot
+# replace a pending run for an earlier commit.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -33,11 +33,11 @@ jobs:
       CRON_SECRET: placeholder
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
