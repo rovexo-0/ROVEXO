@@ -2,7 +2,7 @@
 -- NULL correlation/refund IDs remain distinct under PostgreSQL UNIQUE semantics.
 drop index if exists public.refund_events_stripe_refund_uidx;
 
-do $
+do $$
 begin
   if exists (
     select stripe_refund_id
@@ -24,7 +24,7 @@ begin
     raise exception 'Duplicate escrow event correlation IDs exist; reconcile before applying idempotency indexes';
   end if;
 end;
-$;
+$$;
 
 create unique index if not exists refund_events_stripe_refund_idempotency_uidx
   on public.refund_events (stripe_refund_id);
