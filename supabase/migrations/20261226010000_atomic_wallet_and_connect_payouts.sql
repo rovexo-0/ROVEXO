@@ -424,13 +424,13 @@ $$;
 
 revoke all on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) from public, anon, authenticated;
 revoke all on function public.claim_seller_payout(uuid, boolean) from public, anon, authenticated;
-revoke all on function public.complete_seller_payout(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.complete_seller_payout(uuid, uuid, text, uuid, text) from public, anon, authenticated;
 revoke all on function public.release_seller_payout_claim(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) from public, anon, authenticated;
 
 grant execute on function public.credit_seller_sale_atomic(uuid, text, text, text, numeric, timestamptz, text) to service_role;
 grant execute on function public.claim_seller_payout(uuid, boolean) to service_role;
-grant execute on function public.complete_seller_payout(uuid, uuid, text) to service_role;
+grant execute on function public.complete_seller_payout(uuid, uuid, text, uuid, text) to service_role;
 grant execute on function public.release_seller_payout_claim(uuid, uuid) to service_role;
 grant execute on function public.replace_wallet_bank_account_atomic(uuid, text, text, text, text) to service_role;
 
