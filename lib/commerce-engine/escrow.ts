@@ -28,6 +28,14 @@ import { DELIVERED_RELEASE_HOURS } from "@/lib/commerce-engine/escrow-constants"
 
 export { DELIVERED_RELEASE_HOURS };
 
+const OPEN_PROTECTION_CASE_STATUSES = [
+  "open",
+  "awaiting_seller",
+  "awaiting_buyer",
+  "under_review",
+  "appealed",
+] as const;
+
 type SaleTxRef = { id: string; payout_available_at: string | null } | null;
 
 async function findPendingSaleTx(orderNumber: string, sellerId: string): Promise<SaleTxRef> {
@@ -260,6 +268,30 @@ export async function releaseHoldForClaim(input: {
       .eq("id", input.orderId)
       .maybeSingle();
     if (!order) return;
+
+    const { data: otherOpenCases, error: openCasesError } = await admin
+      .from("protection_cases")
+      .select("id")
+      .eq("order_id", order.id)
+      .in("status", OPEN_PROTECTION_CASE_STATUSES)
+      .limit(1);
+
+    if (openCasesError) {
+      throw new Error(`Unable to verify remaining protection cases: ${openCasesError.message}`);
+    }
+
+    if (otherOpenCases?.length) {
+      await recordEscrowEvent({
+        orderId: input.orderId,
+        sellerId: order.seller_id,
+        eventType: "payout_remains_on_hold",
+        fromState: "on_hold",
+        toState: "on_hold",
+        reason: "another_protection_case_remains_open",
+        correlationId: input.correlationId ?? null,
+      });
+      return;
+    }
 
     if (
       order.refund_status &&
