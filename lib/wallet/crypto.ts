@@ -58,7 +58,12 @@ export function encryptSensitive(plaintext: string): string {
 
 /** Decrypt a value produced by encryptSensitive. Plaintext passes through. */
 export function decryptSensitive(value: string): string {
-  if (!value.startsWith(PREFIX)) return value;
+  if (!value.startsWith(PREFIX)) {
+    if (process.env.NODE_ENV === "production" && value.trim()) {
+      throw new Error("Unencrypted bank details are not permitted in production; run the bank-detail encryption migration.");
+    }
+    return value;
+  }
 
   const key = getKey();
   if (!key) {
