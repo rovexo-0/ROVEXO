@@ -81,7 +81,15 @@ update public.wallet_transactions wt
    and wt.user_id = o.seller_id
    and wt.type = 'sale'
    and wt.status = 'pending'
-   and les.to_state = 'on_hold';
+   and (
+     les.to_state = 'on_hold'
+     or exists (
+       select 1 from public.refund_events re
+        where re.order_id = o.id
+          and re.refund_type in ('partial', 'full')
+          and re.status = 'completed'
+     )
+   );
 
 create index if not exists wallet_transactions_due_payout_idx
   on public.wallet_transactions (payout_available_at, created_at)
@@ -148,7 +156,7 @@ begin
          exists (
            select 1 from public.refund_events re
             where re.order_id = o.id
-              and re.refund_type = 'partial'
+              and re.refund_type in ('partial', 'full')
               and re.status = 'completed'
          )
          or (
