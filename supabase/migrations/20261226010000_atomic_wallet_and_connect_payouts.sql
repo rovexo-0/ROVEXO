@@ -76,7 +76,7 @@ update public.wallet_transactions wt
    set payout_hold = true,
        payout_available_at = null
   from public.orders o
-  join latest_escrow_state les on les.order_id = o.id
+  left join latest_escrow_state les on les.order_id = o.id
  where wt.order_number = o.order_number
    and wt.user_id = o.seller_id
    and wt.type = 'sale'
