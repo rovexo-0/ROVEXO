@@ -6,6 +6,7 @@ import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { generateShippingLabelForOrder } from "@/lib/shipping/label-generation.server";
 import { getShippingLabelSignedUrl } from "@/lib/shipping/label-storage.server";
 import { createShippingAdminClient } from "@/lib/shipping/db-client";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { activeProviders } from "@/lib/shipping/pricing/service.server";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +42,8 @@ export async function GET(request: Request) {
 
   // The admin client bypasses RLS, so ownership must be checked explicitly
   // before reading or signing any private shipping-label URL.
-  const { data: order, error: orderError } = await admin
+  const orderAdmin = createAdminClient();
+  const { data: order, error: orderError } = await orderAdmin
     .from("orders")
     .select("id, buyer_id, seller_id")
     .eq("id", orderId)
