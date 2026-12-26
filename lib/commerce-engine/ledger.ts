@@ -20,7 +20,7 @@ export async function recordEscrowEvent(input: EscrowEventInput): Promise<string
     const admin = createCommerceAdminClient();
     const { data, error } = await admin
       .from("escrow_events")
-      .upsert({
+      .insert({
         order_id: input.orderId,
         seller_id: input.sellerId,
         event_type: input.eventType,
@@ -31,13 +31,11 @@ export async function recordEscrowEvent(input: EscrowEventInput): Promise<string
         reason: input.reason ?? null,
         correlation_id: input.correlationId ?? null,
         metadata: input.metadata ?? {},
-      }, {
-        onConflict: "order_id,event_type,correlation_id",
-        ignoreDuplicates: true,
       })
       .select("id")
       .maybeSingle();
     if (error) {
+      if (error.code === "23505") return null;
       console.error("[commerce-engine] escrow event failed", error.message);
       return null;
     }
@@ -57,7 +55,7 @@ export async function recordRefundEvent(input: RefundEventInput): Promise<string
     const admin = createCommerceAdminClient();
     const { data, error } = await admin
       .from("refund_events")
-      .upsert({
+      .insert({
         order_id: input.orderId,
         buyer_id: input.buyerId ?? null,
         seller_id: input.sellerId ?? null,
@@ -69,13 +67,11 @@ export async function recordRefundEvent(input: RefundEventInput): Promise<string
         reason: input.reason ?? null,
         correlation_id: input.correlationId ?? null,
         metadata: input.metadata ?? {},
-      }, {
-        onConflict: "stripe_refund_id",
-        ignoreDuplicates: true,
       })
       .select("id")
       .single();
     if (error) {
+      if (error.code === "23505") return null;
       console.error("[commerce-engine] refund event failed", error.message);
       return null;
     }
