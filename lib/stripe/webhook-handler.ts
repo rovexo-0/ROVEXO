@@ -150,7 +150,8 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
         await syncStripeRefundFromCharge({
           paymentIntentId,
           refundId: refund.id,
-          amount: Math.round(refund.amount) / 100,
+          // charge.amount_refunded is cumulative across multiple partial refunds.
+          amount: Math.round(charge.amount_refunded ?? refund.amount) / 100,
           stripeStatus: refund.status,
           failureReason: refund.failure_reason ?? null,
         });
