@@ -35,8 +35,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(payouts).toContain('.eq("payout_hold", false)');
     expect(payouts).toContain('select("payout_hold, payout_claim_token")');
     expect(payouts).toContain("Payout is blocked by an active refund or dispute hold.");
-    expect(escrow).toContain('eq("refund_type", "partial")');
-    expect(escrow).toContain("completed_partial_refund_requires_manual_seller_allocation");
+    expect(escrow).toContain('.in("refund_type", ["partial", "full"])');
+    expect(escrow).toContain("completed_refund_requires_seller_ledger_reconciliation");
     expect(migration).toContain("Persist the hold even if a payout claim exists.");
     expect(payouts).toContain("p_force: input.force ?? false");
     expect(migration).toContain("function public.complete_seller_payout");
