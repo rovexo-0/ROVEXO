@@ -13,6 +13,9 @@ create table if not exists public.stripe_webhook_events (
   updated_at timestamptz not null default now()
 );
 
+alter table public.stripe_webhook_events
+  add column if not exists claim_token uuid;
+
 create index if not exists stripe_webhook_events_status_locked_idx
   on public.stripe_webhook_events (status, locked_at);
 
