@@ -2,6 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CommerceEngine } from "@/lib/commerce-engine";
+import { holdSellerSaleForRefund } from "@/lib/wallet/sales";
 import {
   estimateRefundArrival,
   formatRefundReference,
@@ -168,6 +169,7 @@ export async function syncOrderRefundFromStripe(input: {
       reason: "stripe_refund_completed",
     });
   } else if (nextStatus === "completed" && !isFullRefund) {
+    await holdSellerSaleForRefund(order.order_number, order.seller_id);
     await CommerceEngine.holdForClaim({
       orderId: order.id,
       reason: "partial_refund_requires_seller_allocation_review",
