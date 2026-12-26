@@ -239,8 +239,8 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
 }
 
 export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<void> {
-  const claimed = await claimStripeWebhookEvent(event.id, event.type);
-  if (!claimed) {
+  const claimToken = await claimStripeWebhookEvent(event.id, event.type);
+  if (!claimToken) {
     logStripeWebhookEvent("Duplicate or in-flight event ignored", {
       eventId: event.id,
       eventType: event.type,
@@ -250,7 +250,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<voi
 
   try {
     await processStripeWebhookEvent(event);
-    await completeStripeWebhookEvent(event.id);
+    await completeStripeWebhookEvent(event.id, claimToken);
     logStripeWebhookEvent("Event processed", { eventId: event.id, eventType: event.type });
   } catch (error) {
     logPaymentError("Stripe webhook handler failed", error, {
@@ -260,6 +260,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<voi
     try {
       await failStripeWebhookEvent(
         event.id,
+        claimToken,
         error instanceof Error ? error.message : "Unknown webhook processing error",
       );
     } catch (trackingError) {
