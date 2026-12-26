@@ -564,10 +564,8 @@ begin
   end if;
 
   if v_sale.status = 'pending' and v_sale.stripe_transfer_id is null then
-    if v_sale.payout_claim_token is not null then
-      raise exception 'Seller payout is currently claimed; refund hold must be retried';
-    end if;
-
+    -- Persist the hold even if a payout claim exists. The payout worker
+    -- rechecks this flag after claiming and before calling Stripe.
     update public.wallet_transactions
        set payout_available_at = null,
            payout_hold = true
