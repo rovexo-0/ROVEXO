@@ -114,13 +114,15 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
     if (isStripeConfigured()) {
       const stripe = getStripeClient();
       const transferAmountCents = Math.round(Number(saleTx.amount) * 100);
-      const alreadyReversedCents = Math.round(Number(saleTx.stripe_transfer_reversed_amount ?? 0) * 100);
+      const beforeReversal = await stripe.transfers.retrieve(saleTx.stripe_transfer_id);
+      const alreadyReversedCents = Math.round(Number(beforeReversal.amount_reversed ?? 0));
 
       if (alreadyReversedCents < transferAmountCents) {
+        const remainingCents = transferAmountCents - alreadyReversedCents;
         await stripe.transfers.createReversal(
           saleTx.stripe_transfer_id,
           {
-            amount: transferAmountCents - alreadyReversedCents,
+            amount: remainingCents,
             metadata: {
               orderId,
               sellerId,
@@ -129,9 +131,10 @@ export async function refundSellerForOrder(orderId: string, sellerId: string): P
             },
           },
           {
-            // A retry after Stripe succeeded but before the DB commit must reuse
-            // the same reversal, not reverse the same seller funds twice.
-            idempotencyKey: `rovexo-sale-refund-reversal-${saleTx.id}-${transferAmountCents}`,
+            // The key is stable for retries of this exact remaining amount. If
+            // a manual/earlier partial reversal exists, the next amount gets a
+            // distinct key rather than reusing one with different parameters.
+            idempotencyKey: `rovexo-sale-refund-reversal-${saleTx.id}-${transferAmountCents}-${alreadyReversedCents}`,
           },
         );
       }
