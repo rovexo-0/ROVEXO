@@ -137,6 +137,7 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     orderNumber: sale.order_number ?? order.order_number,
     amount,
     connectAccountId,
+    force: !requireTimer,
   });
 
   if (!result.success) {
