@@ -151,14 +151,13 @@ export async function syncOrderRefundFromStripe(input: {
 
   if (!order) return;
 
-  const previousStatus = (order.refund_status as OrderRefundStatus | null) ?? "none";
   const nextStatus = mapStripeRefundStatus(input.stripeStatus);
   const isFullRefund = Number(input.amount) >= Number(order.total) - 0.01;
 
   // Seller funds are reversed only after Stripe confirms a full buyer refund.
   // Partial refunds are held for an explicit allocation/reconciliation decision;
   // never debit the seller's entire sale for a partial buyer refund.
-  if (nextStatus === "completed" && isFullRefund && previousStatus !== "completed") {
+  if (nextStatus === "completed" && isFullRefund) {
     await CommerceEngine.refundSeller({
       orderId: order.id,
       sellerId: order.seller_id,
