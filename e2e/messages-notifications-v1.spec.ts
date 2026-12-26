@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { hasIsolatedE2EDatabase } from "./helpers/safe-database";
 import { loadDotEnvFiles } from "../scripts/playwright-env.mjs";
 import { createAdminClient } from "../lib/supabase/admin";
 import { signInWithSessionCookies } from "./helpers/auth";
@@ -102,6 +103,7 @@ test.describe.serial("Messages + Notifications v1.0 — canonical layout", () =>
   }
 
   test.beforeAll(async () => {
+    test.skip(!hasIsolatedE2EDatabase(), "Requires an explicitly configured isolated staging Supabase project.");
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );
