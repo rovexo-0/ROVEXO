@@ -16,12 +16,39 @@ export async function syncConnectAccountFromStripe(account: Stripe.Account): Pro
   const payoutsEnabled = account.payouts_enabled ?? false;
   const detailsSubmitted = account.details_submitted ?? false;
 
-  await admin
+  const { data: currentSeller } = await admin
     .from("seller_profiles")
-    .update({
-      stripe_connect_account_id: account.id,
-    })
-    .eq("id", sellerId);
+    .select("stripe_connect_account_id")
+    .eq("id", sellerId)
+    .maybeSingle();
+
+  // A signed webhook must not silently replace a different account already
+  // bound to this seller. Account reassignment requires an explicit recovery.
+  if (
+    currentSeller?.stripe_connect_account_id &&
+    currentSeller.stripe_connect_account_id !== account.id
+  ) {
+    throw new Error("Stripe Connect account does not match the seller's linked account.");
+  }
+
+  if (!currentSeller?.stripe_connect_account_id) {
+    const { error: linkError } = await admin
+      .from("seller_profiles")
+      .update({ stripe_connect_account_id: account.id })
+      .eq("id", sellerId)
+      .is("stripe_connect_account_id", null);
+
+    if (linkError) throw new Error("Unable to link Stripe Connect account to seller.");
+    const { data: linkedSeller } = await admin
+      .from("seller_profiles")
+      .select("stripe_connect_account_id")
+      .eq("id", sellerId)
+      .maybeSingle();
+
+    if (linkedSeller?.stripe_connect_account_id !== account.id) {
+      throw new Error("A different Stripe Connect account is already linked to this seller.");
+    }
+  }
 
   await admin
     .from("seller_tax_profiles")
@@ -91,6 +118,10 @@ export async function createConnectAccountLink(sellerId: string): Promise<
       capabilities: {
         transfers: { requested: true },
       },
+    }, {
+      // Stripe returns the same Express account when parallel onboarding
+      // requests race for the same seller.
+      idempotencyKey: `rovexo-connect-account-${sellerId}`,
     });
 
     accountId = account.id;
