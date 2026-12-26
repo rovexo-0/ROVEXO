@@ -84,19 +84,21 @@ export async function openEscrowForOrder(input: {
 
     const { platformFee, sellerAmount } = calculateSellerNetAmount(input.itemPrice);
 
-    // Only record escrow ledger/events the first time (before did not exist).
-    if (!before) {
-      await recordEscrowEvent({
-        orderId: input.orderId,
-        sellerId: input.sellerId,
-        eventType: "hold_created",
-        toState: "pending",
-        amount: sellerAmount,
-        reason: "payment_received",
-        correlationId: input.correlationId ?? null,
-        metadata: { platformFee, orderNumber: input.orderNumber },
-      });
+    // The escrow event is an idempotent critical ledger write. Retry it even
+    // when the wallet sale row already exists so a prior partial failure can be
+    // repaired without crediting the seller twice.
+    await recordEscrowEvent({
+      orderId: input.orderId,
+      sellerId: input.sellerId,
+      eventType: "hold_created",
+      toState: "pending",
+      amount: sellerAmount,
+      reason: "payment_received",
+      correlationId: input.correlationId ?? input.orderId,
+      metadata: { platformFee, orderNumber: input.orderNumber },
+    });
 
+    if (!before) {
       await emitCommerceEvent({
         event: "PAYMENT_CAPTURED",
         orderId: input.orderId,
