@@ -280,6 +280,13 @@ begin
     return false;
   end if;
 
+  -- Never refund a sale while an external Stripe transfer may be in flight.
+  -- This intentionally fails closed; a stale claim must be reconciled before
+  -- the refund is retried, otherwise a late Stripe success could pay a refunded sale.
+  if v_sale.payout_claim_token is not null then
+    raise exception 'Seller payout is currently claimed; reconcile payout before refund';
+  end if;
+
   if exists (
     select 1 from public.wallet_transactions
      where user_id = p_seller_id
