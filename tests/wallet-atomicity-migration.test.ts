@@ -50,7 +50,7 @@ describe("wallet and Stripe Connect financial safety", () => {
   it("does not let seller refunds race a claimed payout and makes refunds idempotent", () => {
     expect(migration).toContain("function public.refund_seller_sale_atomic");
     expect(migration).toContain("Seller payout is currently claimed");
-    expect(migration).toContain("type = 'refund'");
+    expect(migration).toContain("'completed', 'refund'");
     expect(sales).toContain('rpc("refund_seller_sale_atomic"');
   });
 
