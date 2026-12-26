@@ -126,10 +126,29 @@ export async function createConnectAccountLink(sellerId: string): Promise<
 
     accountId = account.id;
 
-    await admin
+    const { data: linkedSeller, error: linkError } = await admin
       .from("seller_profiles")
       .update({ stripe_connect_account_id: accountId })
-      .eq("id", sellerId);
+      .eq("id", sellerId)
+      .is("stripe_connect_account_id", null)
+      .select("stripe_connect_account_id")
+      .maybeSingle();
+
+    if (linkError) {
+      throw new Error("Unable to save Stripe Connect account to seller profile.");
+    }
+
+    if (linkedSeller?.stripe_connect_account_id !== accountId) {
+      const { data: currentSeller } = await admin
+        .from("seller_profiles")
+        .select("stripe_connect_account_id")
+        .eq("id", sellerId)
+        .maybeSingle();
+
+      if (currentSeller?.stripe_connect_account_id !== accountId) {
+        throw new Error("A different Stripe Connect account is already linked to this seller.");
+      }
+    }
   }
 
   const baseUrl = getAppBaseUrl();
