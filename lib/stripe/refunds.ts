@@ -12,7 +12,7 @@ export async function createOrderStripeRefund(
   const admin = createAdminClient();
   const { data: order } = await admin
     .from("orders")
-    .select("id, order_number, stripe_payment_intent_id, stripe_refund_id, total, buyer_id, seller_id")
+    .select("id, order_number, stripe_payment_intent_id, stripe_refund_id, refund_status, refund_completed_at, total, buyer_id, seller_id")
     .eq("id", orderId)
     .maybeSingle();
 
@@ -24,7 +24,7 @@ export async function createOrderStripeRefund(
     return {
       refundId: order.stripe_refund_id,
       refundedAmount: Number(order.total),
-      refundedAt: undefined,
+      refundedAt: order.refund_status === "completed" ? order.refund_completed_at ?? undefined : undefined,
     };
   }
 
