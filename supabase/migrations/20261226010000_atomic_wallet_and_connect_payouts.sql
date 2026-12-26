@@ -360,6 +360,8 @@ begin
 
   if v_sale.status <> 'pending'
      or v_sale.stripe_transfer_id is not null
+     or v_sale.payout_transfer_id is distinct from p_stripe_transfer_id
+     or v_sale.payout_hold
      or v_sale.payout_claim_token is distinct from p_claim_token then
     return false;
   end if;
@@ -381,6 +383,8 @@ begin
   update public.wallet_transactions
      set status = 'completed',
          stripe_transfer_id = p_stripe_transfer_id,
+         payout_transfer_id = null,
+         payout_attempt_key = null,
          description = coalesce(description, '') || '|transfer:' || p_stripe_transfer_id,
          payout_claim_token = null,
          payout_claimed_at = null
