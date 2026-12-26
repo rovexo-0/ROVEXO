@@ -673,7 +673,7 @@ begin
 
   select * into v_sale
     from public.wallet_transactions
-   where stripe_transfer_id = p_stripe_transfer_id
+   where (stripe_transfer_id = p_stripe_transfer_id or payout_transfer_id = p_stripe_transfer_id)
      and type = 'sale'
    for update;
 
@@ -685,6 +685,25 @@ begin
   if v_sale.status = 'refunded' then
     return true;
   end if;
+  if v_sale.status = 'pending' and v_sale.payout_transfer_id = p_stripe_transfer_id then
+    -- This transfer was created externally but the seller wallet transaction
+    -- never completed. The proceeds remain in pending_balance; do not credit
+    -- them a second time. Mark the attempt failed and held for refund/manual
+    -- reconciliation rather than ever reusing a reversed Stripe transfer.
+    update public.wallet_transactions
+       set status = 'failed',
+           payout_hold = true,
+           payout_available_at = null,
+           stripe_transfer_reversed_amount = greatest(
+             coalesce(stripe_transfer_reversed_amount, 0),
+             least(round(p_amount_reversed, 2), amount)
+           ),
+           payout_claim_token = null,
+           payout_claimed_at = null
+     where id = v_sale.id;
+    return true;
+  end if;
+
   if v_sale.status not in ('completed', 'failed') then
     return false;
   end if;
