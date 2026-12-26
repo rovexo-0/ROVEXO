@@ -88,7 +88,10 @@ export async function registerStaffDevice(input: {
   return (data as { id: string }).id;
 }
 
-export async function listStaffDirectory(limit = 100): Promise<
+export async function listStaffDirectory(
+  limit = 100,
+  options: { includeSensitiveContactDetails?: boolean } = {},
+): Promise<
   Array<{
     staffId: string;
     fullName: string;
@@ -169,8 +172,12 @@ export async function listStaffDirectory(limit = 100): Promise<
       presence: presence?.status ?? "offline",
       avatarUrl: row.avatar_url,
       lastActiveAt: presence?.last_active_at ?? row.last_login_at,
-      companyEmail: decryptStaffPii(row.company_email_encrypted),
-      companyPhone: decryptStaffPii(row.company_phone_encrypted),
+      companyEmail: options.includeSensitiveContactDetails
+        ? decryptStaffPii(row.company_email_encrypted)
+        : null,
+      companyPhone: options.includeSensitiveContactDetails
+        ? decryptStaffPii(row.company_phone_encrypted)
+        : null,
       roleIds: roleMap.get(row.id) ?? [],
     };
   });
