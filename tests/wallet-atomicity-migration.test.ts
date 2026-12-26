@@ -45,6 +45,7 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("payout_claim_token is null");
     expect(migration).toContain("pending_balance = pending_balance - v_sale.amount");
     expect(migration).toContain("insert into public.escrow_events");
+    expect(migration).toContain("on conflict (order_id, event_type, correlation_id) do nothing");
     expect(migration).toContain("Payout order does not match seller sale ledger");
     expect(payouts).toContain("p_order_id: input.orderId");
     expect(payouts).toContain("p_release_reason: input.releaseReason");
