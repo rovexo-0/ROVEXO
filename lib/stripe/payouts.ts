@@ -126,7 +126,7 @@ export async function transferSalePayoutToConnect(input: {
       "record_seller_payout_transfer_attempt",
       {
         p_sale_transaction_id: input.saleTransactionId,
-        p_claim_token: claimToken,
+        p_attempt_key: claimedSale.payout_attempt_key,
         p_transfer_id: transferId,
       },
     );
