@@ -24,6 +24,7 @@ const { data: rows, error } = await admin
   .from("withdraw_methods")
   .select("id, user_id, sort_code, account_number")
   .eq("provider", "bank_account")
+  .order("id", { ascending: true })
   .range(offset, offset + limit - 1);
 
 if (error) {
@@ -34,6 +35,7 @@ let plaintextRows = 0;
 let encryptedRows = 0;
 let skippedRows = 0;
 let updatedRows = 0;
+let skippedConcurrentChanges = 0;
 
 for (const row of rows ?? []) {
   if (!row.sort_code || !row.account_number) {
@@ -71,6 +73,7 @@ for (const row of rows ?? []) {
     throw new Error(`Unable to encrypt bank account record ${row.id}: ${updateError.message}`);
   }
   if (updated) updatedRows += 1;
+  else skippedConcurrentChanges += 1;
 }
 
 console.log(
@@ -82,6 +85,7 @@ console.log(
     needsEncryption: plaintextRows,
     skippedIncomplete: skippedRows,
     updated: updatedRows,
+    skippedConcurrentChanges,
     hasMore: (rows?.length ?? 0) === limit,
   }),
 );
