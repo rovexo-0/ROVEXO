@@ -168,6 +168,14 @@ export async function syncOrderRefundFromStripe(input: {
       stripeRefundId: input.refundId,
       reason: "stripe_refund_completed",
     });
+  } else if (nextStatus !== "completed") {
+    await holdSellerSaleForRefund(order.order_number, order.seller_id);
+    await CommerceEngine.holdForClaim({
+      orderId: order.id,
+      reason: "stripe_refund_not_completed",
+      claimType: "refund_pending",
+      correlationId: input.refundId,
+    });
   } else if (nextStatus === "completed" && !isFullRefund) {
     await holdSellerSaleForRefund(order.order_number, order.seller_id);
     await CommerceEngine.holdForClaim({
