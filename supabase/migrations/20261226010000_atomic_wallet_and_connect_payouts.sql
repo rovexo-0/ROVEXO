@@ -349,23 +349,25 @@ begin
     raise exception 'Stripe transfer, order and valid release reason are required';
   end if;
 
+  -- Lock the order first. Refund-state reconciliation takes the same
+  -- order → seller-sale lock order before persisting payout_hold.
+  select * into v_order
+    from public.orders
+   where id = p_order_id
+   for update;
+
+  if not found then
+    raise exception 'Payout order does not exist';
+  end if;
+
   select * into v_sale
     from public.wallet_transactions
    where id = p_sale_transaction_id
    for update;
 
-  if not found or v_sale.type <> 'sale' then
-    return false;
-  end if;
-
-  select * into v_order
-    from public.orders
-   where id = p_order_id
-     and order_number = v_sale.order_number
-     and seller_id = v_sale.user_id
-   for update;
-
-  if not found then
+  if not found or v_sale.type <> 'sale'
+     or v_order.order_number <> v_sale.order_number
+     or v_order.seller_id <> v_sale.user_id then
     raise exception 'Payout order does not match seller sale ledger';
   end if;
 
