@@ -63,7 +63,8 @@ export async function applyOrderRefundLifecycle(input: ApplyRefundLifecycleInput
 
   const previousStatus = (existing.refund_status as OrderRefundStatus | null) ?? "none";
   const createdAt = existing.refund_created_at ?? now;
-  const completedAt = mappedStatus === "completed" ? now : null;
+  const completedAt =
+    mappedStatus === "completed" ? existing.refund_completed_at ?? now : existing.refund_completed_at ?? null;
 
   const { error: updateError } = await admin
     .from("orders")
