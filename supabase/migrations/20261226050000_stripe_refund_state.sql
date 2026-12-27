@@ -97,7 +97,10 @@ begin
          p_stripe_event_created_at > v_existing.stripe_event_created_at
          or (
            p_stripe_event_created_at = v_existing.stripe_event_created_at
-           and p_stripe_event_id > v_existing.stripe_event_id
+           and (
+             p_status in ('completed', 'failed')
+             or p_stripe_event_id > v_existing.stripe_event_id
+           )
          )
        ) then
       update public.stripe_refund_state
