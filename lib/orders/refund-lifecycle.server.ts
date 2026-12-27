@@ -276,6 +276,14 @@ export async function syncOrderRefundFromStripe(input: {
     failureReason: input.failureReason,
     notify: true,
   });
+}
+
+export async function syncOrderRefundFromStripeLegacy(input: {
+  paymentIntentId: string;
+  refundId: string;
+  amount: number;
+  stripeStatus: string;
+  failureReason?: string | null;
 }): Promise<void> {
   const admin = createAdminClient();
   const { data: order } = await admin
