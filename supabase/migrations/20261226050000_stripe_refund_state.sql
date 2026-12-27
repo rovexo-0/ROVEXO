@@ -144,13 +144,14 @@ begin
 
   if v_refunded_amount >= v_order.total - 0.01 then
     v_status := 'completed';
-  elsif v_has_processing then
+  elsif v_has_processing
+     or v_order.refund_status in ('cancellation_requested', 'initiated', 'processing') then
     v_status := 'processing';
-  elsif v_refunded_amount > 0 then
-    -- A completed partial refund remains a payout hold until the seller-side
-    -- allocation has been reconciled, even when another refund failed.
+  elsif v_refunded_amount > 0 or v_order.refund_status = 'completed' then
+    -- A completed partial or legacy refund state remains a payout hold until
+    -- the seller-side allocation has been reconciled, even when another refund failed.
     v_status := 'completed';
-  elsif v_has_failed then
+  elsif v_has_failed or v_order.refund_status = 'failed' then
     v_status := 'failed';
   else
     v_status := 'processing';
