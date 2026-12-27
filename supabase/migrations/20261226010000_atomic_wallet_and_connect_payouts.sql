@@ -244,22 +244,47 @@ as $$
 declare
   v_token uuid := gen_random_uuid();
 begin
-  update public.wallet_transactions
+  update public.wallet_transactions wt
      set payout_claim_token = v_token,
          payout_claimed_at = now(),
          payout_attempt_key = coalesce(
-           payout_attempt_key,
+           wt.payout_attempt_key,
            'rovexo-sale-payout-' || p_sale_transaction_id::text || '-' || gen_random_uuid()::text
          )
-   where id = p_sale_transaction_id
-     and type = 'sale'
-     and status = 'pending'
-     and stripe_transfer_id is null
-     and payout_hold = false
-     and (p_force or (payout_available_at is not null and payout_available_at <= now()))
+   where wt.id = p_sale_transaction_id
+     and wt.type = 'sale'
+     and wt.status = 'pending'
+     and wt.stripe_transfer_id is null
+     and wt.payout_hold = false
+     and (p_force or (wt.payout_available_at is not null and wt.payout_available_at <= now()))
      and (
-       payout_claim_token is null
-       or payout_claimed_at < now() - interval '10 minutes'
+       wt.payout_claim_token is null
+       or wt.payout_claimed_at < now() - interval '10 minutes'
+     )
+     and exists (
+       select 1
+         from public.orders o
+        where o.order_number = wt.order_number
+          and o.seller_id = wt.user_id
+          and o.status not in ('cancelled', 'issue_open')
+          and coalesce(o.refunded_amount, 0) = 0
+          and (o.refund_status is null or o.refund_status in ('none', 'failed'))
+          and (o.stripe_refund_id is null or o.refund_status = 'failed')
+          and not exists (
+            select 1 from public.protection_cases pc
+             where pc.order_id = o.id
+               and pc.status in ('open', 'awaiting_seller', 'awaiting_buyer', 'under_review', 'appealed')
+          )
+          and not exists (
+            select 1 from public.refund_events re
+             where re.order_id = o.id
+               and re.status in ('pending', 'processing', 'completed')
+          )
+          and not exists (
+            select 1 from public.stripe_refund_state srs
+             where srs.order_id = o.id
+               and srs.status in ('pending', 'processing', 'completed')
+          )
      );
 
   if not found then
@@ -337,10 +362,33 @@ begin
     from public.orders
    where id = p_order_id
      and order_number = v_sale.order_number
-     and seller_id = v_sale.user_id;
+     and seller_id = v_sale.user_id
+   for update;
 
   if not found then
     raise exception 'Payout order does not match seller sale ledger';
+  end if;
+
+  if v_order.status in ('cancelled', 'issue_open')
+     or coalesce(v_order.refunded_amount, 0) > 0
+     or (v_order.refund_status is not null and v_order.refund_status not in ('none', 'failed'))
+     or (v_order.stripe_refund_id is not null and v_order.refund_status is null)
+     or exists (
+       select 1 from public.protection_cases pc
+        where pc.order_id = v_order.id
+          and pc.status in ('open', 'awaiting_seller', 'awaiting_buyer', 'under_review', 'appealed')
+     )
+     or exists (
+       select 1 from public.refund_events re
+        where re.order_id = v_order.id
+          and re.status in ('pending', 'processing', 'completed')
+     )
+     or exists (
+       select 1 from public.stripe_refund_state srs
+        where srs.order_id = v_order.id
+          and srs.status in ('pending', 'processing', 'completed')
+     ) then
+    return false;
   end if;
 
   if v_sale.status = 'completed' and v_sale.stripe_transfer_id = p_stripe_transfer_id then
