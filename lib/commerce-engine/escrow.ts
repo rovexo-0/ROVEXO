@@ -324,7 +324,19 @@ export async function releaseHoldForClaim(input: {
       throw new Error(`Unable to verify refund state before releasing escrow: ${refundLookupError.message}`);
     }
 
-    if (unresolvedOrCompletedRefund) {
+    const { data: activeStripeRefund, error: stripeRefundLookupError } = await admin
+      .from("stripe_refund_state")
+      .select("stripe_refund_id")
+      .eq("order_id", order.id)
+      .in("status", ["pending", "processing", "completed"])
+      .limit(1)
+      .maybeSingle();
+
+    if (stripeRefundLookupError) {
+      throw new Error(`Unable to verify per-refund Stripe state before releasing escrow: ${stripeRefundLookupError.message}`);
+    }
+
+    if (unresolvedOrCompletedRefund || activeStripeRefund) {
       await recordEscrowEvent({
         orderId: input.orderId,
         sellerId: order.seller_id,
