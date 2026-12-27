@@ -1,0 +1,179 @@
+-- Durable per-refund state and monotonic order-level refund aggregation.
+-- Stripe may deliver refund.created/refund.updated/charge.refunded out of order.
+-- This table is a current-state projection keyed by the Stripe refund ID; the
+-- existing refund_events table remains the append-only seller refund ledger.
+
+create table if not exists public.stripe_refund_state (
+  stripe_refund_id text primary key,
+  order_id uuid not null references public.orders(id) on delete cascade,
+  buyer_id uuid references public.profiles(id) on delete set null,
+  seller_id uuid references public.profiles(id) on delete set null,
+  refund_type text not null check (refund_type in ('full', 'partial', 'shipping')),
+  amount numeric(12,2) not null check (amount > 0),
+  status text not null check (status in ('pending', 'processing', 'completed', 'failed')),
+  stripe_event_created_at timestamptz not null,
+  stripe_event_id text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists stripe_refund_state_order_status_idx
+  on public.stripe_refund_state(order_id, status);
+
+alter table public.stripe_refund_state enable row level security;
+revoke all on public.stripe_refund_state from anon, authenticated;
+grant select, insert, update on public.stripe_refund_state to service_role;
+
+create or replace function public.sync_stripe_refund_state_atomic(
+  p_stripe_refund_id text,
+  p_order_id uuid,
+  p_buyer_id uuid,
+  p_seller_id uuid,
+  p_refund_type text,
+  p_amount numeric,
+  p_status text,
+  p_stripe_event_id text,
+  p_stripe_event_created_at timestamptz,
+  p_cumulative_refunded_amount numeric default null
+)
+returns table (
+  order_refund_status text,
+  order_refunded_amount numeric,
+  is_fully_refunded boolean
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders%rowtype;
+  v_existing public.stripe_refund_state%rowtype;
+  v_completed_amount numeric(12,2);
+  v_refunded_amount numeric(12,2);
+  v_has_processing boolean;
+  v_has_failed boolean;
+  v_status text;
+begin
+  if nullif(trim(p_stripe_refund_id), '') is null
+     or p_order_id is null
+     or p_refund_type not in ('full', 'partial', 'shipping')
+     or p_amount is null
+     or round(p_amount, 2) <= 0
+     or p_status not in ('pending', 'processing', 'completed', 'failed')
+     or nullif(trim(p_stripe_event_id), '') is null
+     or p_stripe_event_created_at is null then
+    raise exception 'Invalid Stripe refund state input';
+  end if;
+
+  select * into v_order
+    from public.orders
+   where id = p_order_id
+     and buyer_id = p_buyer_id
+     and seller_id = p_seller_id
+   for update;
+
+  if not found then
+    raise exception 'Refund order ownership does not match';
+  end if;
+
+  select * into v_existing
+    from public.stripe_refund_state
+   where stripe_refund_id = p_stripe_refund_id
+   for update;
+
+  if found then
+    if v_existing.order_id <> p_order_id
+       or abs(v_existing.amount - round(p_amount, 2)) > 0.01 then
+      raise exception 'Stripe refund ID is already associated with different order data';
+    end if;
+
+    -- Terminal Stripe states never move backwards. For non-terminal states,
+    -- the Stripe event timestamp + ID fences older/out-of-order deliveries.
+    if v_existing.status not in ('completed', 'failed')
+       and (
+         p_stripe_event_created_at > v_existing.stripe_event_created_at
+         or (
+           p_stripe_event_created_at = v_existing.stripe_event_created_at
+           and p_stripe_event_id > v_existing.stripe_event_id
+         )
+       ) then
+      update public.stripe_refund_state
+         set status = p_status,
+             stripe_event_created_at = p_stripe_event_created_at,
+             stripe_event_id = p_stripe_event_id,
+             updated_at = now()
+       where stripe_refund_id = p_stripe_refund_id;
+    end if;
+  else
+    insert into public.stripe_refund_state (
+      stripe_refund_id, order_id, buyer_id, seller_id, refund_type,
+      amount, status, stripe_event_created_at, stripe_event_id
+    )
+    values (
+      p_stripe_refund_id, p_order_id, p_buyer_id, p_seller_id, p_refund_type,
+      round(p_amount, 2), p_status, p_stripe_event_created_at, p_stripe_event_id
+    );
+  end if;
+
+  select
+    coalesce(sum(amount) filter (where status = 'completed'), 0),
+    coalesce(bool_or(status in ('pending', 'processing')), false),
+    coalesce(bool_or(status = 'failed'), false)
+    into v_completed_amount, v_has_processing, v_has_failed
+    from public.stripe_refund_state
+   where order_id = p_order_id;
+
+  v_refunded_amount := least(
+    v_order.total,
+    greatest(
+      coalesce(v_order.refunded_amount, 0),
+      v_completed_amount,
+      coalesce(p_cumulative_refunded_amount, 0)
+    )
+  );
+
+  if v_refunded_amount >= v_order.total - 0.01 then
+    v_status := 'completed';
+  elsif v_has_processing then
+    v_status := 'processing';
+  elsif v_refunded_amount > 0 then
+    -- A completed partial refund remains a payout hold until the seller-side
+    -- allocation has been reconciled, even when another refund failed.
+    v_status := 'completed';
+  elsif v_has_failed then
+    v_status := 'failed';
+  else
+    v_status := 'processing';
+  end if;
+
+  update public.orders
+     set stripe_refund_id = p_stripe_refund_id,
+         refunded_amount = v_refunded_amount,
+         refund_status = v_status,
+         refund_created_at = coalesce(refund_created_at, now()),
+         refund_completed_at = case
+           when v_refunded_amount >= v_order.total - 0.01 and v_status = 'completed'
+             then coalesce(refund_completed_at, now())
+           else refund_completed_at
+         end,
+         refunded_at = case
+           when v_refunded_amount >= v_order.total - 0.01 and v_status = 'completed'
+             then coalesce(refunded_at, now())
+           else refunded_at
+         end,
+         refund_failure_reason = case when v_status = 'failed' then 'Stripe refund failed.' else null end,
+         refund_last_updated = now()
+   where id = p_order_id;
+
+  return query
+    select v_status, v_refunded_amount, (v_refunded_amount >= v_order.total - 0.01);
+end;
+$$;
+
+revoke all on function public.sync_stripe_refund_state_atomic(
+  text, uuid, uuid, uuid, text, numeric, text, text, timestamptz, numeric
+) from public, anon, authenticated;
+
+grant execute on function public.sync_stripe_refund_state_atomic(
+  text, uuid, uuid, uuid, text, numeric, text, text, timestamptz, numeric
+) to service_role;
