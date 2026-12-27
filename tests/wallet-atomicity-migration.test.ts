@@ -40,7 +40,7 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("public.refund_events re");
     expect(migration).toContain("v_order.status in ('cancelled', 'issue_open')");
     expect(refundStateMigration).toContain("set payout_hold = true");
-    expect(refundStateMigration).toMatch(/set payout_hold = true,\\s*payout_available_at = null/);
+    expect(refundStateMigration).toMatch(/set payout_hold = true,\s*payout_available_at = null/);
     expect(migration).toContain("payout_attempt_key = coalesce");
     expect(migration).toContain("add column if not exists payout_transfer_id text");
     expect(migration).toContain("Duplicate seller payout attempt keys exist");
