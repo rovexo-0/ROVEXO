@@ -187,11 +187,16 @@ begin
      where o.order_number = p_order_number
        and o.seller_id = p_seller_id
        and (
-         exists (
+         coalesce(o.refunded_amount, 0) > 0
+         or (
+           o.refund_status is not null
+           and o.refund_status not in ('none', 'failed')
+         )
+         or exists (
            select 1 from public.refund_events re
             where re.order_id = o.id
               and re.refund_type in ('partial', 'full')
-              and re.status = 'completed'
+              and re.status in ('pending', 'processing', 'completed')
          )
          or (
            select ee.to_state
