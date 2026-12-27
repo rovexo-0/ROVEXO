@@ -9,6 +9,7 @@ export type CommerceTable =
   | "commerce_audit_logs"
   | "escrow_events"
   | "refund_events"
+  | "stripe_refund_state"
   | "shipping_reserve"
   | "shipping_transactions";
 
