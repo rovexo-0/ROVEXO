@@ -49,7 +49,7 @@ export async function applyOrderRefundLifecycle(input: ApplyRefundLifecycleInput
   const { data: existing, error: existingError } = await admin
     .from("orders")
     .select(
-      "id, order_number, buyer_id, seller_id, refund_status, refund_created_at, stripe_refund_id, total",
+      "id, order_number, buyer_id, seller_id, refund_status, refund_created_at, refund_completed_at, stripe_refund_id, total",
     )
     .eq("id", input.orderId)
     .maybeSingle();
