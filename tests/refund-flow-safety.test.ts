@@ -56,7 +56,10 @@ describe("Stripe refund and seller escrow safety", () => {
     expect(webhookHandler).toContain("stripeEventCreatedAt: new Date(event.created * 1000).toISOString()");
     expect(webhookHandler).toContain("amount: Math.round(refund.amount) / 100");
     expect(webhookHandler).toContain("cumulativeRefundedAmount:");
+    expect(webhookHandler).toContain("for (const refund of refunds)");
+    expect(webhookHandler).not.toContain("const refund = charge.refunds?.data[0]");
     expect(webhookHandler).not.toContain("amount: Math.round(charge.amount_refunded ?? refund.amount) / 100");
+    expect(sync).toContain("existing.refund_completed_at ?? now");
   });
 
   it("keeps partial refund IDs blocking payouts and releases only failed-only refunds", () => {
