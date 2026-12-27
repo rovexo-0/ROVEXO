@@ -39,7 +39,8 @@ create or replace function public.sync_stripe_refund_state_atomic(
 returns table (
   order_refund_status text,
   order_refunded_amount numeric,
-  is_fully_refunded boolean
+  is_fully_refunded boolean,
+  current_refund_status text
 )
 language plpgsql
 security definer
@@ -53,6 +54,7 @@ declare
   v_has_processing boolean;
   v_has_failed boolean;
   v_status text;
+  v_current_refund_status text;
 begin
   if nullif(trim(p_stripe_refund_id), '') is null
      or p_order_id is null
@@ -116,6 +118,10 @@ begin
     );
   end if;
 
+  select status into v_current_refund_status
+    from public.stripe_refund_state
+   where stripe_refund_id = p_stripe_refund_id;
+
   select
     coalesce(sum(amount) filter (where status = 'completed'), 0),
     coalesce(bool_or(status in ('pending', 'processing')), false),
@@ -167,7 +173,11 @@ begin
    where id = p_order_id;
 
   return query
-    select v_status, v_refunded_amount, (v_refunded_amount >= v_order.total - 0.01);
+    select
+      v_status,
+      v_refunded_amount,
+      (v_refunded_amount >= v_order.total - 0.01),
+      v_current_refund_status;
 end;
 $$;
 
