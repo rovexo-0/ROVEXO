@@ -30,7 +30,7 @@ function paymentIntentIdFrom(
   return typeof value === "string" ? value : value.id;
 }
 
-async function syncRefundRecord(refund: Stripe.Refund): Promise<void> {
+async function syncRefundRecord(refund: Stripe.Refund, event: Stripe.Event): Promise<void> {
   const paymentIntentId = paymentIntentIdFrom(refund.payment_intent);
   if (!paymentIntentId || !refund.id) {
     return;
@@ -41,6 +41,8 @@ async function syncRefundRecord(refund: Stripe.Refund): Promise<void> {
     amount: Math.round(refund.amount) / 100,
     stripeStatus: refund.status,
     failureReason: refund.failure_reason ?? null,
+    stripeEventId: event.id,
+    stripeEventCreatedAt: new Date(event.created * 1000).toISOString(),
   });
 }
 
@@ -151,17 +153,24 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
         await syncStripeRefundFromCharge({
           paymentIntentId,
           refundId: refund.id,
-          // charge.amount_refunded is cumulative across multiple partial refunds.
-          amount: Math.round(charge.amount_refunded ?? refund.amount) / 100,
+          // Keep the individual refund amount separate from the charge's
+          // cumulative total. The database aggregates all refund IDs atomically.
+          amount: Math.round(refund.amount) / 100,
           stripeStatus: refund.status,
           failureReason: refund.failure_reason ?? null,
+          stripeEventId: event.id,
+          stripeEventCreatedAt: new Date(event.created * 1000).toISOString(),
+          cumulativeRefundedAmount:
+            refund.status === "succeeded" && charge.amount_refunded != null
+              ? Math.round(charge.amount_refunded) / 100
+              : null,
         });
       }
       break;
     }
     case "refund.created":
     case "refund.updated": {
-      await syncRefundRecord(event.data.object as Stripe.Refund);
+      await syncRefundRecord(event.data.object as Stripe.Refund, event);
       break;
     }
     case "customer.created":
