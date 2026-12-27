@@ -182,33 +182,26 @@ export async function saveBankAccount(input: {
   accountNumber: string;
 }): Promise<WithdrawMethod | null> {
   const admin = createAdminClient();
+  const { data: methodId, error } = await admin.rpc("replace_wallet_bank_account_atomic", {
+    p_user_id: input.userId,
+    p_account_holder_name: input.accountHolderName,
+    p_last_digits: input.accountNumber.slice(-4),
+    p_sort_code: encryptSensitive(input.sortCode),
+    p_account_number: encryptSensitive(input.accountNumber),
+  });
 
-  await admin
-    .from("withdraw_methods")
-    .delete()
-    .eq("user_id", input.userId)
-    .eq("provider", "bank_account");
-
-  const { data, error } = await admin
-    .from("withdraw_methods")
-    .insert({
-      user_id: input.userId,
-      provider: "bank_account",
-      label: "Bank account",
-      last_digits: input.accountNumber.slice(-4),
-      connected: true,
-      is_default: true,
-      account_holder_name: input.accountHolderName,
-      sort_code: encryptSensitive(input.sortCode),
-      account_number: encryptSensitive(input.accountNumber),
-    })
-    .select("*")
-    .single();
-
-  if (error || !data) {
+  if (error || !methodId) {
     return null;
   }
 
+  const { data, error: readError } = await admin
+    .from("withdraw_methods")
+    .select("*")
+    .eq("id", methodId)
+    .eq("user_id", input.userId)
+    .maybeSingle();
+
+  if (readError || !data) return null;
   return mapWithdrawMethod(data);
 }
 
@@ -253,63 +246,16 @@ export async function removeBankAccount(userId: string): Promise<boolean> {
   return !error;
 }
 
-export async function recordWithdrawal(input: {
+/**
+ * Withdrawals are intentionally fail-closed until an external payout provider
+ * and an atomic provider-confirmation workflow are enabled. Never debit a
+ * wallet or write a completed withdrawal ledger row without confirmed funds.
+ */
+export async function recordWithdrawal(_input: {
   userId: string;
   methodId: string;
   amount: number;
 }): Promise<WalletTransaction | null> {
-  const supabase = await createClient();
-  const admin = createAdminClient();
-  const method = await getWithdrawMethodById(input.userId, input.methodId);
-  const { data: wallet } = await supabase
-    .from("wallets")
-    .select("*")
-    .eq("user_id", input.userId)
-    .single();
-
-  if (!method || !wallet || input.amount <= 0 || input.amount > Number(wallet.available_balance)) {
-    return null;
-  }
-
-  const newBalance = Number(wallet.available_balance) - input.amount;
-
-  const { error: walletError } = await admin
-    .from("wallets")
-    .update({ available_balance: newBalance })
-    .eq("id", wallet.id)
-    .eq("user_id", input.userId);
-
-  if (walletError) {
-    return null;
-  }
-
-  const { data: transaction } = await admin
-    .from("wallet_transactions")
-    .insert({
-      wallet_id: wallet.id,
-      user_id: input.userId,
-      order_number: `WD-${Date.now().toString().slice(-5)}`,
-      product_title: `Withdrawal to ${method.label}`,
-      amount: -input.amount,
-      status: "completed",
-      type: "withdrawal",
-      withdraw_method_label: `${method.label} ••${method.lastDigits}`,
-    })
-    .select("*")
-    .single();
-
-  const mapped = transaction ? mapTransaction(transaction) : null;
-
-  if (mapped) {
-    const { notifySellerWithdrawalCompleted } = await import(
-      "@/lib/transaction-hub/seller-wallet-notifications"
-    );
-    void notifySellerWithdrawalCompleted({
-      sellerId: input.userId,
-      transactionId: mapped.id,
-      amount: input.amount,
-    });
-  }
-
-  return mapped;
+  void _input; // Intentional: withdrawals remain fail-closed and disabled.
+  return null;
 }

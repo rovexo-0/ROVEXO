@@ -12,9 +12,15 @@ export async function GET() {
   const auth = await requireApiStaff();
   if (auth instanceof NextResponse) return auth;
 
+  const canViewSensitiveStaffContacts = auth.staffRoleIds.some((roleId) =>
+    ["administrator", "admin", "super_admin"].includes(roleId),
+  );
+
   const [modules, directory, channels] = await Promise.all([
     resolveStaffDashboardModules(auth.staffId),
-    listStaffDirectory(100),
+    listStaffDirectory(100, {
+      includeSensitiveContactDetails: canViewSensitiveStaffContacts,
+    }),
     listStaffChannels(auth.staffId),
   ]);
 

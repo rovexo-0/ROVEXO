@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { hasSafeE2ETarget } from "./helpers/safe-database";
 import { loadDotEnvFiles } from "../scripts/playwright-env.mjs";
 import { createAdminClient } from "../lib/supabase/admin";
 import { signInWithSessionCookies } from "./helpers/auth";
@@ -79,6 +80,7 @@ test.describe.serial("Buyer Dashboard v1.0 — authenticated", () => {
   let tempBuyer: TempBuyer | null = null;
 
   test.beforeAll(async () => {
+    test.skip(!hasSafeE2ETarget(), "Requires an explicitly configured isolated staging Supabase project.");
     test.skip(!hasRealSupabaseConfig(), "Requires real Supabase credentials in .env.local");
 
     try {

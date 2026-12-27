@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Give each commit its own validation slot so a newer PR update cannot
+# replace a pending run for an earlier commit.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Changed-file lint, typecheck, unit tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+      STRIPE_SECRET_KEY: sk_test_placeholder
+      STRIPE_WEBHOOK_SECRET: whsec_placeholder
+      RESEND_API_KEY: re_placeholder
+      EMAIL_FROM: ROVEXO CI <ci@example.invalid>
+      NEXT_PUBLIC_GA_MEASUREMENT_ID: G-TEST12345
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      UPSTASH_REDIS_REST_URL: https://placeholder.upstash.io
+      UPSTASH_REDIS_REST_TOKEN: placeholder
+      CRON_SECRET: placeholder
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: ESLint (changed TypeScript files)
+        run: |
+          git fetch origin main
+          git diff --name-only -z origin/main...HEAD -- '*.ts' '*.tsx' | xargs -0 -r npx eslint
+      - name: TypeScript
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:ci
+      - name: Production build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+        run: npm run build

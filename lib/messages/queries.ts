@@ -20,13 +20,11 @@ export async function fetchConversationById(id: string): Promise<Conversation | 
 export async function sendConversationMessage(
   conversationId: string,
   content: string,
-  senderRole: "buyer" | "seller",
 ): Promise<Conversation | null> {
   const { user } = await requireAuthContext();
   await appendMessage({
     conversationId,
     senderId: user.id,
-    senderRole,
     content: content.trim(),
   });
   return getConversationById(conversationId, user.id);

@@ -108,6 +108,7 @@ export type RefundSellerInput = {
  */
 async function refundSeller(input: RefundSellerInput): Promise<void> {
   await walletRefundSellerForOrder(input.orderId, input.sellerId);
+  const correlationId = input.correlationId ?? input.stripeRefundId ?? null;
 
   await recordRefundEvent({
     orderId: input.orderId,
@@ -118,7 +119,7 @@ async function refundSeller(input: RefundSellerInput): Promise<void> {
     status: "completed",
     stripeRefundId: input.stripeRefundId ?? null,
     reason: input.reason ?? null,
-    correlationId: input.correlationId ?? null,
+    correlationId,
   });
 
   await recordEscrowEvent({
@@ -128,7 +129,7 @@ async function refundSeller(input: RefundSellerInput): Promise<void> {
     toState: "refunded",
     amount: input.amount ?? 0,
     reason: input.reason ?? "refund",
-    correlationId: input.correlationId ?? null,
+    correlationId,
   });
 
   await emitCommerceEvent({
@@ -158,7 +159,7 @@ async function refundSeller(input: RefundSellerInput): Promise<void> {
     rule: "refund_reversal",
     result: "completed",
     amount: input.amount ?? 0,
-    correlationId: input.correlationId ?? null,
+    correlationId,
     metadata: { refundType: input.refundType ?? "full", stripeRefundId: input.stripeRefundId ?? null },
   });
 }

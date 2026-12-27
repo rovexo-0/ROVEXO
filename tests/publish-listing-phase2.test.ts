@@ -168,10 +168,14 @@ describe("AI category recovery bridge", () => {
     ];
     draft.title = "Nike Air Max Trainers";
     draft.description = "White trainers in good condition.";
-    draft.categoryPath = resolveCategoryPathBySlugs(["shoes", "trainers", "nike"]);
+    draft.categoryPath = resolveCategoryPathBySlugs(["shoes", "trainers"]);
+    draft.brand = "Nike";
+    draft.color = "White";
+    draft.size = "UK 8";
     draft.condition = "Good";
     draft.price = "80";
     draft.shippingMethod = "delivery_available";
+    draft.parcelSize = "small";
 
     expect(isListingValid(draft, { mode: "quick" })).toBe(true);
   });

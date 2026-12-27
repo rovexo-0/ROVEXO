@@ -2,6 +2,7 @@
  * Sell page scroll — document scroll must never remain locked after selectors close.
  */
 import { test, expect, type Page } from "@playwright/test";
+import { hasSafeE2ETarget } from "./helpers/safe-database";
 import { createAdminClient } from "../lib/supabase/admin";
 import { signInWithSessionCookies } from "./helpers/auth";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -96,13 +97,6 @@ async function closeCategoryPicker(page: Page) {
     .click();
 }
 
-async function closeParcelPicker(page: Page) {
-  await page
-    .getByRole("dialog", { name: "Select parcel size" })
-    .getByRole("button", { name: "Back" })
-    .click();
-}
-
 test.describe("sell page scroll", () => {
   let admin: SupabaseClient<Database>;
   let tempUser: TempSeller | null = null;
@@ -151,6 +145,7 @@ test.describe("sell page scroll", () => {
   }
 
   test.beforeAll(async () => {
+    test.skip(!hasSafeE2ETarget(), "Requires an explicitly configured isolated staging Supabase project.");
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );

@@ -12,6 +12,12 @@ import {
 import { recordPlatformAnalyticsEvent } from "@/lib/platform-analytics/events";
 import { syncConnectAccountFromStripe } from "@/lib/stripe/connect";
 import {
+  claimStripeWebhookEvent,
+  completeStripeWebhookEvent,
+  failStripeWebhookEvent,
+  renewStripeWebhookEvent,
+} from "@/lib/stripe/webhook-idempotency";
+import {
   reverseFailedStripeTransfer,
   syncStripeRefundFromCharge,
 } from "@/lib/stripe/webhook-sync";
@@ -24,7 +30,7 @@ function paymentIntentIdFrom(
   return typeof value === "string" ? value : value.id;
 }
 
-async function syncRefundRecord(refund: Stripe.Refund): Promise<void> {
+async function syncRefundRecord(refund: Stripe.Refund, event: Stripe.Event): Promise<void> {
   const paymentIntentId = paymentIntentIdFrom(refund.payment_intent);
   if (!paymentIntentId || !refund.id) {
     return;
@@ -35,6 +41,8 @@ async function syncRefundRecord(refund: Stripe.Refund): Promise<void> {
     amount: Math.round(refund.amount) / 100,
     stripeStatus: refund.status,
     failureReason: refund.failure_reason ?? null,
+    stripeEventId: event.id,
+    stripeEventCreatedAt: new Date(event.created * 1000).toISOString(),
   });
 }
 
@@ -140,21 +148,32 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
     case "charge.refunded": {
       const charge = event.data.object as Stripe.Charge;
       const paymentIntentId = paymentIntentIdFrom(charge.payment_intent);
-      const refund = charge.refunds?.data[0];
-      if (paymentIntentId && refund?.id) {
-        await syncStripeRefundFromCharge({
-          paymentIntentId,
-          refundId: refund.id,
-          amount: Math.round(refund.amount) / 100,
-          stripeStatus: refund.status,
-          failureReason: refund.failure_reason ?? null,
-        });
+      const refunds = charge.refunds?.data ?? [];
+
+      if (paymentIntentId && refunds.length > 0) {
+        for (const refund of refunds) {
+          await syncStripeRefundFromCharge({
+            paymentIntentId,
+            refundId: refund.id,
+            // Keep each refund amount separate from the charge's cumulative
+            // total. The database aggregates all distinct refund IDs atomically.
+            amount: Math.round(refund.amount) / 100,
+            stripeStatus: refund.status,
+            failureReason: refund.failure_reason ?? null,
+            stripeEventId: event.id,
+            stripeEventCreatedAt: new Date(event.created * 1000).toISOString(),
+            cumulativeRefundedAmount:
+              refund.status === "succeeded" && charge.amount_refunded != null
+                ? Math.round(charge.amount_refunded) / 100
+                : null,
+          });
+        }
       }
       break;
     }
     case "refund.created":
     case "refund.updated": {
-      await syncRefundRecord(event.data.object as Stripe.Refund);
+      await syncRefundRecord(event.data.object as Stripe.Refund, event);
       break;
     }
     case "customer.created":
@@ -207,7 +226,8 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
       break;
     }
     case "transfer.reversed": {
-      await reverseFailedStripeTransfer((event.data.object as Stripe.Transfer).id);
+      const transfer = event.data.object as Stripe.Transfer;
+      await reverseFailedStripeTransfer(transfer.id, transfer.amount_reversed ?? 0);
       break;
     }
     case "charge.dispute.created": {
@@ -234,14 +254,63 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<vo
 }
 
 export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<void> {
+  const claimToken = await claimStripeWebhookEvent(event.id, event.type);
+  if (!claimToken) {
+    logStripeWebhookEvent("Duplicate or in-flight event ignored", {
+      eventId: event.id,
+      eventType: event.type,
+    });
+    return;
+  }
+
+  let leaseLost = false;
+  let renewalRunning = false;
+  const renewalTimer = setInterval(() => {
+    if (renewalRunning || leaseLost) return;
+    renewalRunning = true;
+    void renewStripeWebhookEvent(event.id, claimToken)
+      .then((renewed) => {
+        if (!renewed) leaseLost = true;
+      })
+      .catch((renewalError) => {
+        leaseLost = true;
+        logPaymentError("Stripe webhook lease renewal failed", renewalError, {
+          eventId: event.id,
+          eventType: event.type,
+        });
+      })
+      .finally(() => {
+        renewalRunning = false;
+      });
+  }, 60_000);
+  renewalTimer.unref?.();
+
   try {
     await processStripeWebhookEvent(event);
+    if (leaseLost) {
+      throw new Error("Stripe webhook processing lease was lost; retry required.");
+    }
+    await completeStripeWebhookEvent(event.id, claimToken);
     logStripeWebhookEvent("Event processed", { eventId: event.id, eventType: event.type });
   } catch (error) {
     logPaymentError("Stripe webhook handler failed", error, {
       eventId: event.id,
       eventType: event.type,
     });
+    try {
+      await failStripeWebhookEvent(
+        event.id,
+        claimToken,
+        error instanceof Error ? error.message : "Unknown webhook processing error",
+      );
+    } catch (trackingError) {
+      logPaymentError("Unable to persist Stripe webhook failure state", trackingError, {
+        eventId: event.id,
+        eventType: event.type,
+      });
+    }
     throw error;
+  } finally {
+    clearInterval(renewalTimer);
   }
 }

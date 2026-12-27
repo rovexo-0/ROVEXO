@@ -2,7 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Tables } from "@/lib/supabase/types/database";
 import { isPromotionActive } from "@/lib/promotions/format";
-import { refreshExpiredPromotions } from "@/lib/promotions/service";
 import { getActiveMarket } from "@/lib/seo/markets";
 import { PRODUCT_IMAGE_FALLBACK } from "@/lib/media/product-image";
 import { normalizeAvatarUrl } from "@/lib/media/normalize-avatar-url";
@@ -137,8 +136,6 @@ function buildStats(auctions: AuctionListing[]): AuctionStats {
 }
 
 export async function getAuctionsPageData(): Promise<AuctionsPageData> {
-  await refreshExpiredPromotions();
-
   const supabase = await createClient();
   const now = new Date().toISOString();
 

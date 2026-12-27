@@ -15,7 +15,10 @@ import "server-only";
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { creditSellerForOrder as walletCreditSellerForOrder } from "@/lib/wallet/sales";
+import {
+  creditSellerForOrder as walletCreditSellerForOrder,
+  holdSellerSaleForRefund,
+} from "@/lib/wallet/sales";
 import { recordEscrowEvent } from "@/lib/commerce-engine/ledger";
 import { emitCommerceEvent } from "@/lib/commerce-engine/events";
 import { notifySellerFundsPending } from "@/lib/transaction-hub/seller-wallet-notifications";
@@ -24,6 +27,14 @@ import { calculateSellerNetAmount } from "@/lib/wallet/sales";
 import { DELIVERED_RELEASE_HOURS } from "@/lib/commerce-engine/escrow-constants";
 
 export { DELIVERED_RELEASE_HOURS };
+
+const OPEN_PROTECTION_CASE_STATUSES = [
+  "open",
+  "awaiting_seller",
+  "awaiting_buyer",
+  "under_review",
+  "appealed",
+] as const;
 
 type SaleTxRef = { id: string; payout_available_at: string | null } | null;
 
@@ -73,19 +84,21 @@ export async function openEscrowForOrder(input: {
 
     const { platformFee, sellerAmount } = calculateSellerNetAmount(input.itemPrice);
 
-    // Only record escrow ledger/events the first time (before did not exist).
-    if (!before) {
-      await recordEscrowEvent({
-        orderId: input.orderId,
-        sellerId: input.sellerId,
-        eventType: "hold_created",
-        toState: "pending",
-        amount: sellerAmount,
-        reason: "payment_received",
-        correlationId: input.correlationId ?? null,
-        metadata: { platformFee, orderNumber: input.orderNumber },
-      });
+    // The escrow event is an idempotent critical ledger write. Retry it even
+    // when the wallet sale row already exists so a prior partial failure can be
+    // repaired without crediting the seller twice.
+    await recordEscrowEvent({
+      orderId: input.orderId,
+      sellerId: input.sellerId,
+      eventType: "hold_created",
+      toState: "pending",
+      amount: sellerAmount,
+      reason: "payment_received",
+      correlationId: input.correlationId ?? input.orderId,
+      metadata: { platformFee, orderNumber: input.orderNumber },
+    });
 
+    if (!before) {
       await emitCommerceEvent({
         event: "PAYMENT_CAPTURED",
         orderId: input.orderId,
@@ -153,7 +166,7 @@ export async function onOrderDelivered(input: {
     const admin = createAdminClient();
     const { data: order } = await admin
       .from("orders")
-      .select("id, order_number, seller_id, delivered_at, status")
+      .select("id, order_number, seller_id, delivered_at, status, refund_status")
       .eq("id", input.orderId)
       .maybeSingle();
     if (!order) return;
@@ -207,15 +220,9 @@ export async function holdForClaim(input: {
       .maybeSingle();
     if (!order) return;
 
-    // Pull the sale out of any time-based eligibility (defense-in-depth).
-    await admin
-      .from("wallet_transactions")
-      .update({ payout_available_at: null })
-      .eq("order_number", order.order_number)
-      .eq("user_id", order.seller_id)
-      .eq("type", "sale")
-      .eq("status", "pending")
-      .is("stripe_transfer_id", null);
+    // Atomically remove the sale from payout eligibility. If a transfer is
+    // already claimed, fail closed and leave the dispute for reconciliation.
+    await holdSellerSaleForRefund(order.order_number, order.seller_id);
 
     await recordEscrowEvent({
       orderId: input.orderId,
@@ -241,6 +248,9 @@ export async function holdForClaim(input: {
       "[commerce-engine] holdForClaim threw",
       error instanceof Error ? error.message : String(error),
     );
+    // The caller must know that the escrow hold could not be persisted so
+    // the claim/refund workflow can retry instead of appearing successful.
+    throw error;
   }
 }
 
@@ -256,24 +266,106 @@ export async function releaseHoldForClaim(input: {
     const admin = createAdminClient();
     const { data: order } = await admin
       .from("orders")
-      .select("id, order_number, seller_id, delivered_at, status")
+      .select("id, order_number, seller_id, delivered_at, status, refund_status")
       .eq("id", input.orderId)
       .maybeSingle();
     if (!order) return;
+
+    const { data: otherOpenCases, error: openCasesError } = await admin
+      .from("protection_cases")
+      .select("id")
+      .eq("order_id", order.id)
+      .in("status", OPEN_PROTECTION_CASE_STATUSES)
+      .limit(1);
+
+    if (openCasesError) {
+      throw new Error(`Unable to verify remaining protection cases: ${openCasesError.message}`);
+    }
+
+    if (otherOpenCases?.length) {
+      await recordEscrowEvent({
+        orderId: input.orderId,
+        sellerId: order.seller_id,
+        eventType: "payout_remains_on_hold",
+        fromState: "on_hold",
+        toState: "on_hold",
+        reason: "another_protection_case_remains_open",
+        correlationId: input.correlationId ?? null,
+      });
+      return;
+    }
+
+    if (
+      order.refund_status &&
+      !["none", "failed"].includes(order.refund_status)
+    ) {
+      await recordEscrowEvent({
+        orderId: input.orderId,
+        sellerId: order.seller_id,
+        eventType: "payout_remains_on_hold",
+        fromState: "on_hold",
+        toState: "on_hold",
+        reason: `refund_status_${order.refund_status}`,
+        correlationId: input.correlationId ?? null,
+      });
+      return;
+    }
+
+    const { data: unresolvedOrCompletedRefund, error: refundLookupError } = await admin
+      .from("refund_events")
+      .select("id")
+      .eq("order_id", order.id)
+      .in("refund_type", ["partial", "full"])
+      .in("status", ["pending", "processing", "completed"])
+      .limit(1)
+      .maybeSingle();
+
+    if (refundLookupError) {
+      throw new Error(`Unable to verify refund state before releasing escrow: ${refundLookupError.message}`);
+    }
+
+    const { data: activeStripeRefund, error: stripeRefundLookupError } = await admin
+      .from("stripe_refund_state")
+      .select("stripe_refund_id")
+      .eq("order_id", order.id)
+      .in("status", ["pending", "processing", "completed"])
+      .limit(1)
+      .maybeSingle();
+
+    if (stripeRefundLookupError) {
+      throw new Error(`Unable to verify per-refund Stripe state before releasing escrow: ${stripeRefundLookupError.message}`);
+    }
+
+    if (unresolvedOrCompletedRefund || activeStripeRefund) {
+      await recordEscrowEvent({
+        orderId: input.orderId,
+        sellerId: order.seller_id,
+        eventType: "payout_remains_on_hold",
+        fromState: "on_hold",
+        toState: "on_hold",
+        reason: "completed_refund_requires_seller_ledger_reconciliation",
+        correlationId: input.correlationId ?? null,
+      });
+      return;
+    }
 
     const deliveredAtIso = order.delivered_at ?? null;
     const releaseAt = deliveredAtIso
       ? new Date(new Date(deliveredAtIso).getTime() + DELIVERED_RELEASE_HOURS * 3600_000).toISOString()
       : new Date().toISOString();
 
-    await admin
+    const { error: payoutReleaseError } = await admin
       .from("wallet_transactions")
-      .update({ payout_available_at: releaseAt })
+      .update({ payout_available_at: releaseAt, payout_hold: false })
       .eq("order_number", order.order_number)
       .eq("user_id", order.seller_id)
       .eq("type", "sale")
       .eq("status", "pending")
       .is("stripe_transfer_id", null);
+
+    if (payoutReleaseError) {
+      throw new Error(`Unable to release seller payout hold: ${payoutReleaseError.message}`);
+    }
 
     await recordEscrowEvent({
       orderId: input.orderId,
@@ -297,5 +389,6 @@ export async function releaseHoldForClaim(input: {
       "[commerce-engine] releaseHoldForClaim threw",
       error instanceof Error ? error.message : String(error),
     );
+    throw error;
   }
 }

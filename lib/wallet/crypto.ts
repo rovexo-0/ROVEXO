@@ -26,22 +26,34 @@ function getKey(): Buffer | null {
   const raw = process.env.BANK_DETAILS_ENCRYPTION_KEY?.trim();
   if (!raw) return null;
 
-  const buffer =
-    raw.length === 64 && /^[0-9a-fA-F]+$/.test(raw)
-      ? Buffer.from(raw, "hex")
-      : Buffer.from(raw, "base64");
+  if (raw.length === 64 && /^[0-9a-fA-F]+$/.test(raw)) {
+    return Buffer.from(raw, "hex");
+  }
 
-  return buffer.length === 32 ? buffer : null;
+  // Buffer.from(base64) is permissive and silently ignores some invalid
+  // characters. Reject malformed configuration rather than accepting a
+  // different key than the operator intended to provide.
+  const isCanonicalBase64 =
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(raw);
+  if (!isCanonicalBase64) return null;
+
+  const buffer = Buffer.from(raw, "base64");
+  return buffer.length === 32 && buffer.toString("base64") === raw ? buffer : null;
 }
 
 export function isBankEncryptionConfigured(): boolean {
   return getKey() !== null;
 }
 
-/** Encrypt a plaintext value. Returns plaintext unchanged if no key is set. */
+/** Encrypt a sensitive value. Production fails closed when the encryption key is absent or invalid. */
 export function encryptSensitive(plaintext: string): string {
   const key = getKey();
-  if (!key) return plaintext;
+  if (!key) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("BANK_DETAILS_ENCRYPTION_KEY must be a valid 32-byte key in production.");
+    }
+    return plaintext;
+  }
 
   const iv = crypto.randomBytes(IV_BYTES);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
@@ -53,7 +65,12 @@ export function encryptSensitive(plaintext: string): string {
 
 /** Decrypt a value produced by encryptSensitive. Plaintext passes through. */
 export function decryptSensitive(value: string): string {
-  if (!value.startsWith(PREFIX)) return value;
+  if (!value.startsWith(PREFIX)) {
+    if (process.env.NODE_ENV === "production" && value.trim()) {
+      throw new Error("Unencrypted bank details are not permitted in production; run the bank-detail encryption migration.");
+    }
+    return value;
+  }
 
   const key = getKey();
   if (!key) {

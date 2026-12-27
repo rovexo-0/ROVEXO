@@ -47,8 +47,10 @@ describe("ROVEXO v1.0 Master Production Audit", () => {
   it("locks production wallet earnings and statement exports", () => {
     const hub = readSource("features/wallet/components/WalletHubV1.tsx");
     const detail = readSource("features/wallet/components/MonthlyStatementDetail.tsx");
-    expect(hub).toContain("Monthly Earnings");
-    expect(hub).toContain("Lifetime Earnings");
+    expect(hub).toContain("SELLER_WALLET_COPY.availableBalance");
+    expect(hub).toContain("SELLER_WALLET_COPY.pendingBalance");
+    expect(hub).toContain("Released to Bank");
+    expect(hub).toContain("Annual Statements");
     expect(detail).toContain("Download CSV");
     expect(detail).toContain("Opening Balance");
   });

@@ -37,11 +37,10 @@ export async function POST(request: Request, context: RouteContext) {
     const { id } = await context.params;
     const body = (await request.json()) as {
       content?: string;
-      senderRole?: "buyer" | "seller";
       replyToId?: string;
     };
 
-    if (!body.content?.trim() || !body.senderRole) {
+    if (!body.content?.trim()) {
       return NextResponse.json({ error: "Invalid message payload." }, { status: 400 });
     }
 
@@ -53,7 +52,6 @@ export async function POST(request: Request, context: RouteContext) {
     const result = await appendMessage({
       conversationId: id,
       senderId: auth.user.id,
-      senderRole: body.senderRole,
       content: body.content.trim(),
       replyToId: body.replyToId,
     });

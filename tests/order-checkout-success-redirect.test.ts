@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 describe("order checkout success redirect", () => {
   it("uses the canonical buyer order details route for Stripe success_url", () => {
     const source = readFileSync("lib/orders/checkout.ts", "utf8");
-    expect(source).toContain("const orderSuccessUrl = `${baseUrl}/orders/${orderRow.id}?placed=1`");
+    expect(source).toContain("const orderSuccessPath = input.hubConversationId");
+    expect(source).toContain("`/orders/${orderRow.id}?placed=1`");
     expect(source).toContain("success_url: `${orderSuccessUrl}&session_id={CHECKOUT_SESSION_ID}`");
     expect(source).not.toContain("checkout/${product.slug}?${successQuery");
   });

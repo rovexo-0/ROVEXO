@@ -1,7 +1,7 @@
 /* ROVEXO v1.0 — Sell flow premium presentation */
 
 .sell-page-v1 {
-  background: #ffffff;
+  background: var(--ds-color-background);
 }
 
 /* Document-scroll sell shell — never trap overflow in a flex child */
@@ -46,7 +46,7 @@
   padding: var(--ds-space-4);
   border-radius: var(--cds-radius-lg);
   border: 1px solid var(--cds-color-border, rgb(15 23 42 / 0.08));
-  background: #ffffff;
+  background: var(--ds-color-background);
   box-shadow: none;
 }
 
@@ -67,14 +67,14 @@
   min-height: 120px;
   border-radius: var(--cds-radius-md);
   border: 1px dashed var(--cds-color-border, rgb(15 23 42 / 0.12));
-  background: #ffffff;
+  background: var(--ds-color-background);
   color: var(--cds-color-text-primary);
 }
 
 .sell-photo-upload {
   border: 1px dashed var(--cds-color-border, rgb(15 23 42 / 0.12));
   border-radius: var(--cds-radius-md);
-  background: #ffffff;
+  background: var(--ds-color-background);
   cursor: pointer;
 }
 

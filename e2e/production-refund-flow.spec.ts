@@ -1,14 +1,17 @@
 import { test, expect, type Page } from "@playwright/test";
+import { hasSafeE2ETarget } from "./helpers/safe-database";
 import { createAdminClient } from "../lib/supabase/admin";
 import { signInWithSessionCookies } from "./helpers/auth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../lib/supabase/types/database";
 
-const PRODUCTION_BASE_URL = process.env.PLAYWRIGHT_PRODUCTION_URL ?? "https://www.rovexo.co.uk";
+const E2E_BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:13025";
+const targetHost = new URL(E2E_BASE_URL).hostname.toLowerCase();
+const isProductionTarget = targetHost === "rovexo.co.uk" || targetHost.endsWith(".rovexo.co.uk");
 
 type TempUser = { id: string; email: string; password: string };
 
-test.describe.serial("production refund certification", () => {
+test.describe.serial("staging refund certification", () => {
   let admin: SupabaseClient<Database>;
   let buyer: TempUser | null = null;
   let seller: TempUser | null = null;
@@ -78,11 +81,16 @@ test.describe.serial("production refund certification", () => {
     await signInWithSessionCookies(page, {
       email: user.email,
       password: user.password,
-      baseURL: PRODUCTION_BASE_URL,
+      baseURL: E2E_BASE_URL,
     });
   }
 
   test.beforeAll(async () => {
+    if (isProductionTarget) {
+      throw new Error("Destructive refund E2E is blocked against production. Use an isolated staging URL and database.");
+    }
+    test.skip(!hasSafeE2ETarget(), "Requires an explicitly configured isolated staging Supabase project.");
+
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );
@@ -103,7 +111,7 @@ test.describe.serial("production refund certification", () => {
         seller_id: seller.id,
         slug,
         title,
-        description: "Production refund UI certification listing.",
+        description: "Staging refund UI certification listing.",
         price: 12.99,
         condition: "new",
         stock: 1,
@@ -190,7 +198,7 @@ test.describe.serial("production refund certification", () => {
 
     await signIn(page, buyer);
 
-    await page.goto(`${PRODUCTION_BASE_URL}/orders/${orderId}`, {
+    await page.goto(`${E2E_BASE_URL}/orders/${orderId}`, {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
@@ -208,7 +216,7 @@ test.describe.serial("production refund certification", () => {
     await expect(page.getByText(/Last updated/i)).toHaveCount(0);
     await expect(page.getByText("Refund Completed")).toBeVisible();
 
-    await page.goto(`${PRODUCTION_BASE_URL}/orders`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${E2E_BASE_URL}/orders`, { waitUntil: "domcontentloaded" });
     await expect(page.getByText(orderNumber!)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Refunded")).toBeVisible();
   });

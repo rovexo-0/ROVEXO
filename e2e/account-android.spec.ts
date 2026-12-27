@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { hasSafeE2ETarget } from "./helpers/safe-database";
 import { loadDotEnvFiles } from "../scripts/playwright-env.mjs";
 import { createAdminClient } from "../lib/supabase/admin";
 import { signInWithSessionCookies } from "./helpers/auth";
@@ -156,6 +157,7 @@ test.describe.serial("My Account — cross-device layout integrity", () => {
   }
 
   test.beforeAll(async () => {
+    test.skip(!hasSafeE2ETarget(), "Requires an explicitly configured isolated staging Supabase project.");
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );

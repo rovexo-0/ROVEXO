@@ -3303,6 +3303,76 @@ export type Database = {
           },
         ]
       }
+      refund_events: {
+        Row: {
+          amount: number
+          buyer_id: string | null
+          created_at: string
+          currency: string
+          id: string
+          metadata: Json
+          order_id: string
+          reason: string | null
+          correlation_id: string | null
+          refund_type: string
+          seller_id: string | null
+          status: string
+          stripe_refund_id: string | null
+        }
+        Insert: {
+          amount?: number
+          buyer_id?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          metadata?: Json
+          order_id: string
+          reason?: string | null
+          correlation_id?: string | null
+          refund_type?: string
+          seller_id?: string | null
+          status?: string
+          stripe_refund_id?: string | null
+        }
+        Update: {
+          amount?: number
+          buyer_id?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          metadata?: Json
+          order_id?: string
+          reason?: string | null
+          correlation_id?: string | null
+          refund_type?: string
+          seller_id?: string | null
+          status?: string
+          stripe_refund_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "refund_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "refund_events_buyer_id_fkey"
+            columns: ["buyer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "refund_events_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       reviews: {
         Row: {
           comment: string | null
@@ -4251,6 +4321,73 @@ export type Database = {
           },
         ]
       }
+      stripe_refund_state: {
+        Row: {
+          stripe_refund_id: string
+          order_id: string
+          buyer_id: string | null
+          seller_id: string | null
+          refund_type: string
+          amount: number
+          status: string
+          stripe_event_created_at: string
+          stripe_event_id: string
+          is_legacy: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          stripe_refund_id: string
+          order_id: string
+          buyer_id?: string | null
+          seller_id?: string | null
+          refund_type: string
+          amount: number
+          status: string
+          stripe_event_created_at: string
+          stripe_event_id: string
+          is_legacy?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          stripe_refund_id?: string
+          order_id?: string
+          buyer_id?: string | null
+          seller_id?: string | null
+          refund_type?: string
+          amount?: number
+          status?: string
+          stripe_event_created_at?: string
+          stripe_event_id?: string
+          is_legacy?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stripe_refund_state_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stripe_refund_state_buyer_id_fkey"
+            columns: ["buyer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stripe_refund_state_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       wallet_transactions: {
         Row: {
           amount: number
@@ -4260,11 +4397,17 @@ export type Database = {
           id: string
           order_number: string | null
           payout_available_at: string | null
+          payout_attempt_key: string | null
+          payout_transfer_id: string | null
+          payout_hold: boolean
           product_image_url: string | null
           product_title: string
           status: Database["public"]["Enums"]["wallet_tx_status"]
           stripe_payout_id: string | null
           stripe_transfer_id: string | null
+          payout_claim_token: string | null
+          payout_claimed_at: string | null
+          stripe_transfer_reversed_amount: number
           type: Database["public"]["Enums"]["wallet_tx_type"]
           user_id: string
           wallet_id: string
@@ -4278,11 +4421,17 @@ export type Database = {
           id?: string
           order_number?: string | null
           payout_available_at?: string | null
+          payout_attempt_key?: string | null
+          payout_transfer_id?: string | null
+          payout_hold?: boolean
           product_image_url?: string | null
           product_title: string
           status?: Database["public"]["Enums"]["wallet_tx_status"]
           stripe_payout_id?: string | null
           stripe_transfer_id?: string | null
+          payout_claim_token?: string | null
+          payout_claimed_at?: string | null
+          stripe_transfer_reversed_amount?: number
           type: Database["public"]["Enums"]["wallet_tx_type"]
           user_id: string
           wallet_id: string
@@ -4296,11 +4445,17 @@ export type Database = {
           id?: string
           order_number?: string | null
           payout_available_at?: string | null
+          payout_attempt_key?: string | null
+          payout_transfer_id?: string | null
+          payout_hold?: boolean
           product_image_url?: string | null
           product_title?: string
           status?: Database["public"]["Enums"]["wallet_tx_status"]
           stripe_payout_id?: string | null
           stripe_transfer_id?: string | null
+          payout_claim_token?: string | null
+          payout_claimed_at?: string | null
+          stripe_transfer_reversed_amount?: number
           type?: Database["public"]["Enums"]["wallet_tx_type"]
           user_id?: string
           wallet_id?: string
@@ -4558,6 +4713,41 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      sync_stripe_refund_state_atomic: {
+        Args: {
+          p_stripe_refund_id: string
+          p_order_id: string
+          p_buyer_id: string
+          p_seller_id: string
+          p_refund_type: string
+          p_amount: number
+          p_status: string
+          p_stripe_event_id: string
+          p_stripe_event_created_at: string
+          p_cumulative_refunded_amount?: number | null
+        }
+        Returns: {
+          order_refund_status: string
+          order_refunded_amount: number
+          is_fully_refunded: boolean
+          current_refund_status: string
+        }[]
+      }
+      append_message_atomic: { Args: { p_conversation_id: string; p_content: string; p_kind: Database["public"]["Enums"]["message_kind"]; p_moderation_decision: Database["public"]["Enums"]["moderation_decision"] | null; p_moderation_warning: string | null; p_reply_to_id: string | null; p_sender_id: string }; Returns: Database["public"]["Tables"]["messages"]["Row"] }
+      admin_transition_order_status: { Args: { p_actor_id: string; p_new_status: Database["public"]["Enums"]["order_status"]; p_order_id: string }; Returns: boolean }
+      claim_stripe_webhook_event: { Args: { p_event_id: string; p_event_type: string }; Returns: string | null }
+      complete_stripe_webhook_event: { Args: { p_claim_token: string; p_event_id: string }; Returns: boolean }
+      renew_stripe_webhook_event: { Args: { p_claim_token: string; p_event_id: string }; Returns: boolean }
+      fail_stripe_webhook_event: { Args: { p_claim_token: string; p_error: string; p_event_id: string }; Returns: boolean }
+      hold_seller_sale_for_refund: { Args: { p_order_number: string; p_seller_id: string }; Returns: boolean }
+      claim_seller_payout: { Args: { p_force?: boolean; p_sale_transaction_id: string }; Returns: string | null }
+      complete_seller_payout: { Args: { p_claim_token: string; p_order_id: string; p_release_reason: string; p_sale_transaction_id: string; p_stripe_transfer_id: string }; Returns: boolean }
+      credit_seller_sale_atomic: { Args: { p_amount: number; p_description: string; p_order_number: string; p_payout_available_at: string | null; p_product_image_url: string; p_product_title: string; p_seller_id: string }; Returns: string }
+      record_seller_payout_transfer_attempt: { Args: { p_attempt_key: string; p_sale_transaction_id: string; p_transfer_id: string }; Returns: boolean }
+      release_seller_payout_claim: { Args: { p_claim_token: string; p_sale_transaction_id: string }; Returns: boolean }
+      replace_wallet_bank_account_atomic: { Args: { p_account_holder_name: string; p_account_number: string; p_last_digits: string; p_sort_code: string; p_user_id: string }; Returns: string }
+      refund_seller_sale_atomic: { Args: { p_amount: number; p_order_id: string; p_order_number: string; p_product_title: string; p_seller_id: string; p_stripe_amount_reversed: number | null }; Returns: boolean }
+      restore_reversed_seller_transfer_atomic: { Args: { p_amount_reversed: number; p_stripe_transfer_id: string }; Returns: boolean }
       compute_promotion_score: {
         Args: {
           p_bump_count: number

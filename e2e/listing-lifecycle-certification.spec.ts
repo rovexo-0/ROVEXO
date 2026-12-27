@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { hasSafeE2ETarget } from "./helpers/safe-database";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -153,6 +154,7 @@ test.describe.serial("listing lifecycle certification", () => {
   }
 
   test.beforeAll(async () => {
+    test.skip(!hasSafeE2ETarget(), "Requires an explicitly configured isolated staging Supabase project.");
     const hasServiceKey = Boolean(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim(),
     );

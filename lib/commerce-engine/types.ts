@@ -62,6 +62,7 @@ export type EscrowEventType =
   | "hold_released"
   | "moved_to_available"
   | "moved_to_on_hold"
+  | "payout_remains_on_hold"
   | "refunded";
 
 export type EscrowEventInput = {

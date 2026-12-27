@@ -44,6 +44,7 @@ type OrderRow = {
   seller_id: string;
   order_number: string;
   stripe_refund_id: string | null;
+  refund_status: string | null;
 };
 
 type PendingSale = {
@@ -63,25 +64,53 @@ function parseOrderIdFromDescription(description: string | null): string | null 
 
 async function hasOpenClaim(orderId: string): Promise<boolean> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("protection_cases")
     .select("id")
     .eq("order_id", orderId)
     .in("status", OPEN_CASE_STATUSES)
     .limit(1);
+
+  if (error) {
+    throw new Error(`Unable to verify protection-case state before payout: ${error.message}`);
+  }
   return Boolean(data && data.length > 0);
 }
 
 async function hasBlockingRefund(order: OrderRow): Promise<boolean> {
-  if (order.stripe_refund_id) return true;
+  if (
+    order.refund_status &&
+    !["none", "failed"].includes(order.refund_status)
+  ) {
+    return true;
+  }
+  // A legacy Stripe refund ID without a status is ambiguous and therefore blocks.
+  if (order.stripe_refund_id && !order.refund_status) return true;
+
   const commerce = createCommerceAdminClient();
-  const { data } = await commerce
+  const { data, error } = await commerce
     .from("refund_events")
     .select("id")
     .eq("order_id", order.id)
     .in("status", ["pending", "processing", "completed"])
     .limit(1);
-  return Array.isArray(data) && data.length > 0;
+
+  if (error) {
+    throw new Error(`Unable to verify refund state before payout: ${error.message}`);
+  }
+  if (Array.isArray(data) && data.length > 0) return true;
+
+  const { data: stripeRefunds, error: stripeRefundError } = await commerce
+    .from("stripe_refund_state")
+    .select("stripe_refund_id")
+    .eq("order_id", order.id)
+    .in("status", ["pending", "processing", "completed"])
+    .limit(1);
+
+  if (stripeRefundError) {
+    throw new Error(`Unable to verify per-refund Stripe state before payout: ${stripeRefundError.message}`);
+  }
+  return Array.isArray(stripeRefunds) && stripeRefunds.length > 0;
 }
 
 /**
@@ -129,35 +158,6 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
 
   const amount = Number(sale.amount);
 
-  // Escrow state transition (ledger overlay): PENDING → AVAILABLE.
-  await recordEscrowEvent({
-    orderId: order.id,
-    sellerId: sale.user_id,
-    eventType: "moved_to_available",
-    fromState: "pending",
-    toState: "available",
-    amount,
-    reason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
-  });
-  if (requireTimer) {
-    await emitCommerceEvent({
-      event: "AUTO_RELEASE",
-      orderId: order.id,
-      userId: sale.user_id,
-      amount,
-      rule: "delivered_plus_24h",
-      result: "available",
-    });
-  }
-  await emitCommerceEvent({
-    event: "SELLER_AVAILABLE",
-    orderId: order.id,
-    userId: sale.user_id,
-    amount,
-    rule: requireTimer ? "auto_release_delivered_24h" : "buyer_confirm_release",
-    result: "available",
-  });
-
   // AVAILABLE → RELEASED via the certified Stripe Connect transfer (unchanged).
   const result = await transferSalePayoutToConnect({
     saleTransactionId: sale.id,
@@ -166,6 +166,8 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     orderNumber: sale.order_number ?? order.order_number,
     amount,
     connectAccountId,
+    force: !requireTimer,
+    releaseReason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
   });
 
   if (!result.success) {
@@ -181,41 +183,90 @@ async function settleSale(sale: PendingSale, order: OrderRow, requireTimer: bool
     return { released: false, reason: "transfer_failed" };
   }
 
-  await recordEscrowEvent({
-    orderId: order.id,
-    sellerId: sale.user_id,
-    eventType: "hold_released",
-    fromState: "available",
-    toState: "released",
-    amount,
-    reason: "connect_transfer",
-    metadata: { transferId: result.transferId },
-  });
-  await emitCommerceEvent({
-    event: "SELLER_PAID",
-    orderId: order.id,
-    userId: sale.user_id,
-    amount,
-    rule: "connect_payout",
-    result: "released",
-    metadata: { transferId: result.transferId },
-  });
-  await recordCommerceAudit({
-    event: "escrow.released",
-    orderId: order.id,
-    userId: sale.user_id,
-    rule: requireTimer ? "auto_release_after_delivery" : "buyer_confirm",
-    result: "released",
-    amount,
-    metadata: { transferId: result.transferId },
-  });
+  // The wallet debit, Stripe transfer ID and core escrow lifecycle are already
+  // committed atomically by complete_seller_payout. Analytics/audit/notifications
+  // are secondary and must not turn a successful payment into a reported failure.
+  try {
+    await recordEscrowEvent({
+      orderId: order.id,
+      sellerId: sale.user_id,
+      eventType: "moved_to_available",
+      fromState: "pending",
+      toState: "available",
+      amount,
+      reason: requireTimer ? "delivered_plus_24h" : "buyer_confirmed",
+      correlationId: sale.id,
+    });
+    if (requireTimer) {
+      await emitCommerceEvent({
+        event: "AUTO_RELEASE",
+        orderId: order.id,
+        userId: sale.user_id,
+        amount,
+        rule: "delivered_plus_24h",
+        result: "available",
+        correlationId: sale.id,
+      });
+    }
+    await emitCommerceEvent({
+      event: "SELLER_AVAILABLE",
+      orderId: order.id,
+      userId: sale.user_id,
+      amount,
+      rule: requireTimer ? "auto_release_delivered_24h" : "buyer_confirm_release",
+      result: "available",
+      correlationId: sale.id,
+    });
 
-  void notifySellerFundsReleased({
-    sellerId: sale.user_id,
-    orderId: order.id,
-    orderNumber: sale.order_number ?? order.order_number,
-    amount,
-  });
+    await recordEscrowEvent({
+      orderId: order.id,
+      sellerId: sale.user_id,
+      eventType: "hold_released",
+      fromState: "available",
+      toState: "released",
+      amount,
+      reason: "connect_transfer",
+      correlationId: sale.id,
+      metadata: { transferId: result.transferId },
+    });
+    await emitCommerceEvent({
+      event: "SELLER_PAID",
+      orderId: order.id,
+      userId: sale.user_id,
+      amount,
+      rule: "connect_payout",
+      result: "released",
+      metadata: { transferId: result.transferId },
+    });
+    await recordCommerceAudit({
+      event: "escrow.released",
+      orderId: order.id,
+      userId: sale.user_id,
+      rule: requireTimer ? "auto_release_after_delivery" : "buyer_confirm",
+      result: "released",
+      amount,
+      metadata: { transferId: result.transferId },
+    });
+  } catch (postCommitError) {
+    console.error(
+      "[commerce-engine] payout committed; secondary escrow analytics/audit action failed",
+      { saleId: sale.id, transferId: result.transferId, error: postCommitError instanceof Error ? postCommitError.message : String(postCommitError) },
+    );
+  }
+
+  try {
+    await notifySellerFundsReleased({
+      sellerId: sale.user_id,
+      orderId: order.id,
+      orderNumber: sale.order_number ?? order.order_number,
+      amount,
+    });
+  } catch (notificationError) {
+    console.error(
+      "[commerce-engine] payout committed; seller notification failed",
+      { saleId: sale.id, error: notificationError instanceof Error ? notificationError.message : String(notificationError) },
+    );
+  }
 
   return { released: true, reason: "released" };
 }
@@ -224,7 +275,7 @@ async function loadOrder(orderId: string): Promise<OrderRow | null> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("orders")
-    .select("id, status, delivered_at, seller_id, order_number, stripe_refund_id")
+    .select("id, status, delivered_at, seller_id, order_number, stripe_refund_id, refund_status")
     .eq("id", orderId)
     .maybeSingle();
   return (data as OrderRow | null) ?? null;
@@ -254,8 +305,17 @@ export async function releaseEligibleOrders(limit = 100): Promise<number> {
     if (!orderId) continue;
     const order = await loadOrder(orderId);
     if (!order) continue;
-    const outcome = await settleSale(sale, order, true);
-    if (outcome.released) released += 1;
+    try {
+      const outcome = await settleSale(sale, order, true);
+      if (outcome.released) released += 1;
+    } catch (error) {
+      // A failed safety lookup must skip this sale, not abort the whole batch
+      // and never be interpreted as "no open claim/refund".
+      console.error(
+        "[commerce-engine] payout eligibility verification failed; sale skipped",
+        { saleId: sale.id, error: error instanceof Error ? error.message : String(error) },
+      );
+    }
   }
 
   return released;

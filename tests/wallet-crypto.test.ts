@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 
 const KEY = crypto.randomBytes(32).toString("base64");
@@ -25,6 +25,12 @@ describe("bank details column encryption", () => {
       expect(isBankEncryptionConfigured()).toBe(true);
     });
 
+    it("rejects malformed base64 instead of accepting Node's permissive decoding", async () => {
+      process.env.BANK_DETAILS_ENCRYPTION_KEY = `${KEY.slice(0, 10)}!${KEY.slice(11)}`;
+      const { isBankEncryptionConfigured } = await loadModule();
+      expect(isBankEncryptionConfigured()).toBe(false);
+    });
+
     it("round-trips a value and does not store plaintext", async () => {
       const { encryptSensitive, decryptSensitive } = await loadModule();
       const secret = "12345678";
@@ -46,11 +52,22 @@ describe("bank details column encryption", () => {
       delete process.env.BANK_DETAILS_ENCRYPTION_KEY;
     });
 
-    it("reports encryption as not configured and passes plaintext through", async () => {
+    it("reports encryption as not configured and passes plaintext through outside production", async () => {
       const { encryptSensitive, decryptSensitive, isBankEncryptionConfigured } = await loadModule();
       expect(isBankEncryptionConfigured()).toBe(false);
       expect(encryptSensitive("123456")).toBe("123456");
       expect(decryptSensitive("123456")).toBe("123456");
+    });
+
+    it("fails closed for encryption and legacy plaintext decryption in production", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        const { encryptSensitive, decryptSensitive } = await loadModule();
+        expect(() => encryptSensitive("123456")).toThrow("BANK_DETAILS_ENCRYPTION_KEY");
+        expect(() => decryptSensitive("123456")).toThrow("Unencrypted bank details");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

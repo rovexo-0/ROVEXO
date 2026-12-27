@@ -1,7 +1,6 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CommerceEngine } from "@/lib/commerce-engine";
 import { releaseShippingReserveForOrder } from "@/lib/commerce-engine/shipping-reserve";
 import { releaseProductInventory } from "@/lib/inventory/service";
 import { cancelPendingOrder } from "@/lib/orders/checkout";
@@ -264,18 +263,14 @@ export async function cancelBuyerOrder(input: {
     if ("error" in refundResult) {
       return { success: false, error: refundResult.error };
     }
+    if (!refundResult.refundedAt) {
+      return {
+        success: false,
+        error: "The payment refund is still processing. The order remains on hold until Stripe confirms completion.",
+      };
+    }
     stripeRefundId = refundResult.refundId;
   }
-
-  await CommerceEngine.refundSeller({
-    orderId: input.orderId,
-    sellerId: context.sellerId,
-    buyerId: context.buyerId,
-    refundType: "full",
-    amount: context.total,
-    stripeRefundId,
-    reason: "buyer_cancelled",
-  });
 
   await releaseShippingReserveForOrder({ orderId: input.orderId });
 
