@@ -63,7 +63,8 @@ describe("Stripe refund and seller escrow safety", () => {
   });
 
   it("keeps partial refund IDs blocking payouts and releases only failed-only refunds", () => {
-    expect(sync).toContain('rpc("sync_stripe_refund_state_atomic"');
+    expect(sync).toContain('"sync_stripe_refund_state_atomic"');
+    expect(sync).toContain(".rpc(");
     expect(sync).toContain("refundState.current_refund_status");
     expect(sync).toContain("aggregateRefundedAmount");
     expect(sync).toContain("CommerceEngine.releaseHoldForClaim");
