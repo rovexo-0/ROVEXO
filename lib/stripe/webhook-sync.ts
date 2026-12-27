@@ -27,6 +27,9 @@ export async function syncStripeRefundFromCharge(input: {
   amount?: number;
   stripeStatus?: string | null;
   failureReason?: string | null;
+  stripeEventId: string;
+  stripeEventCreatedAt: string;
+  cumulativeRefundedAmount?: number | null;
 }): Promise<void> {
   await syncOrderRefundFromStripe({
     paymentIntentId: input.paymentIntentId,
@@ -34,5 +37,8 @@ export async function syncStripeRefundFromCharge(input: {
     amount: input.amount ?? 0,
     stripeStatus: input.stripeStatus,
     failureReason: input.failureReason,
+    stripeEventId: input.stripeEventId,
+    stripeEventCreatedAt: input.stripeEventCreatedAt,
+    cumulativeRefundedAmount: input.cumulativeRefundedAmount ?? null,
   });
 }
