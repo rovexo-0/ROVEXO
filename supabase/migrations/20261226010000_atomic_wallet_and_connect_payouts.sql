@@ -47,6 +47,16 @@ begin
   end if;
 
   if exists (
+    select payout_attempt_key
+      from public.wallet_transactions
+     where payout_attempt_key is not null
+     group by payout_attempt_key
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate seller payout attempt keys exist; reconcile wallet_transactions before applying atomic wallet migration';
+  end if;
+
+  if exists (
     select user_id, order_number
       from public.wallet_transactions
      where type = 'sale' and order_number is not null
@@ -69,6 +79,10 @@ create unique index if not exists wallet_transactions_stripe_transfer_unique
 create unique index if not exists wallet_transactions_payout_transfer_unique
   on public.wallet_transactions (payout_transfer_id)
   where payout_transfer_id is not null;
+
+create unique index if not exists wallet_transactions_payout_attempt_key_unique
+  on public.wallet_transactions (payout_attempt_key)
+  where payout_attempt_key is not null;
 
 create unique index if not exists wallet_transactions_sale_order_unique
   on public.wallet_transactions (user_id, order_number)
