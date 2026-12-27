@@ -61,7 +61,8 @@ begin
      or round(p_amount, 2) <= 0
      or p_status not in ('pending', 'processing', 'completed', 'failed')
      or nullif(trim(p_stripe_event_id), '') is null
-     or p_stripe_event_created_at is null then
+     or p_stripe_event_created_at is null
+     or (p_cumulative_refunded_amount is not null and p_cumulative_refunded_amount < 0) then
     raise exception 'Invalid Stripe refund state input';
   end if;
 
