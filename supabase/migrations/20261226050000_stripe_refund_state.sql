@@ -58,7 +58,7 @@ where o.refund_status in ('cancellation_requested', 'initiated', 'processing', '
 on conflict (stripe_refund_id) do nothing;
 
 alter table public.stripe_refund_state enable row level security;
-revoke all on public.stripe_refund_state from anon, authenticated;
+revoke all on public.stripe_refund_state from public, anon, authenticated;
 grant select, insert, update on public.stripe_refund_state to service_role;
 
 create or replace function public.sync_stripe_refund_state_atomic(
