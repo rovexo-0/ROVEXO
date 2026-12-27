@@ -6,6 +6,10 @@ const migration = readFileSync(
   resolve(process.cwd(), "supabase/migrations/20261226010000_atomic_wallet_and_connect_payouts.sql"),
   "utf8",
 );
+const refundStateMigration = readFileSync(
+  resolve(process.cwd(), "supabase/migrations/20261226050000_stripe_refund_state.sql"),
+  "utf8",
+);
 const payouts = readFileSync(resolve(process.cwd(), "lib/stripe/payouts.ts"), "utf8");
 const sales = readFileSync(resolve(process.cwd(), "lib/wallet/sales.ts"), "utf8");
 const store = readFileSync(resolve(process.cwd(), "lib/wallet/store.ts"), "utf8");
@@ -31,6 +35,12 @@ describe("wallet and Stripe Connect financial safety", () => {
 
   it("claims due payouts and commits the wallet debit with the transfer ledger update atomically", () => {
     expect(migration).toContain("function public.claim_seller_payout");
+    expect(migration).toContain("public.protection_cases pc");
+    expect(migration).toContain("public.stripe_refund_state srs");
+    expect(migration).toContain("public.refund_events re");
+    expect(migration).toContain("v_order.status in ('cancelled', 'issue_open')");
+    expect(refundStateMigration).toContain("set payout_hold = true");
+    expect(refundStateMigration).toContain("set payout_available_at = null");
     expect(migration).toContain("payout_attempt_key = coalesce");
     expect(migration).toContain("add column if not exists payout_transfer_id text");
     expect(migration).toContain("Duplicate seller payout attempt keys exist");
