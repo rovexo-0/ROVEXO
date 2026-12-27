@@ -77,7 +77,7 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(payouts).toContain('rpc("claim_seller_payout"');
     expect(payouts).toContain('rpc("complete_seller_payout"');
     expect(payouts).toContain("claimedSale.payout_transfer_id");
-    expect(payouts).toContain('rpc("record_seller_payout_transfer_attempt"');
+    expect(payouts).toMatch(/\\.rpc\\(\\s*"record_seller_payout_transfer_attempt"/);
     expect(payouts).toContain("claimedSale.payout_attempt_key");
     expect(payouts).toContain("Stripe payout transfer does not match the claimed seller sale.");
     expect(payouts).toContain("restore_reversed_seller_transfer_atomic");
