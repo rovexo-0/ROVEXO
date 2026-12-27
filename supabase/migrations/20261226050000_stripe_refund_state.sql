@@ -13,12 +13,49 @@ create table if not exists public.stripe_refund_state (
   status text not null check (status in ('pending', 'processing', 'completed', 'failed')),
   stripe_event_created_at timestamptz not null,
   stripe_event_id text not null,
+  is_legacy boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 create index if not exists stripe_refund_state_order_status_idx
   on public.stripe_refund_state(order_id, status);
+
+-- Preserve pre-migration order refund holds. Rows without a Stripe refund ID
+-- receive a synthetic legacy key and remain blocked until manually reconciled.
+do $
+begin
+  if exists (
+    select stripe_refund_id
+      from public.orders
+     where stripe_refund_id is not null
+       and refund_status in ('cancellation_requested', 'initiated', 'processing', 'completed')
+     group by stripe_refund_id
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate legacy order Stripe refund IDs exist; reconcile orders before refund-state backfill';
+  end if;
+end;
+$;
+
+insert into public.stripe_refund_state (
+  stripe_refund_id, order_id, buyer_id, seller_id, refund_type,
+  amount, status, stripe_event_created_at, stripe_event_id, is_legacy
+)
+select
+  coalesce(nullif(o.stripe_refund_id, ''), 'legacy-order-' || o.id::text),
+  o.id,
+  o.buyer_id,
+  o.seller_id,
+  case when coalesce(o.refunded_amount, 0) >= o.total - 0.01 then 'full' else 'partial' end,
+  greatest(coalesce(o.refunded_amount, 0), 0.01),
+  case when o.refund_status = 'completed' then 'completed' else 'processing' end,
+  coalesce(o.refund_last_updated, o.refund_created_at, o.updated_at, now()),
+  'legacy-backfill:' || o.id::text,
+  true
+from public.orders o
+where o.refund_status in ('cancellation_requested', 'initiated', 'processing', 'completed')
+on conflict (stripe_refund_id) do nothing;
 
 alter table public.stripe_refund_state enable row level security;
 revoke all on public.stripe_refund_state from anon, authenticated;
@@ -86,13 +123,27 @@ begin
 
   if found then
     if v_existing.order_id <> p_order_id
-       or abs(v_existing.amount - round(p_amount, 2)) > 0.01 then
+       or (
+         not v_existing.is_legacy
+         and abs(v_existing.amount - round(p_amount, 2)) > 0.01
+       ) then
       raise exception 'Stripe refund ID is already associated with different order data';
     end if;
 
-    -- Terminal Stripe states never move backwards. For non-terminal states,
-    -- the Stripe event timestamp + ID fences older/out-of-order deliveries.
-    if v_existing.status not in ('completed', 'failed')
+    if v_existing.is_legacy then
+      -- The first matching Stripe event upgrades a legacy backfill marker to
+      -- a real refund record. Keep a legacy completed state terminal, but allow
+      -- an in-progress legacy state to resolve from the matching refund ID.
+      update public.stripe_refund_state
+         set amount = round(p_amount, 2),
+             refund_type = p_refund_type,
+             status = case when v_existing.status = 'completed' then 'completed' else p_status end,
+             stripe_event_created_at = p_stripe_event_created_at,
+             stripe_event_id = p_stripe_event_id,
+             is_legacy = false,
+             updated_at = now()
+       where stripe_refund_id = p_stripe_refund_id;
+    elsif v_existing.status not in ('completed', 'failed')
        and (
          p_stripe_event_created_at > v_existing.stripe_event_created_at
          or (
@@ -144,14 +195,13 @@ begin
 
   if v_refunded_amount >= v_order.total - 0.01 then
     v_status := 'completed';
-  elsif v_has_processing
-     or v_order.refund_status in ('cancellation_requested', 'initiated', 'processing') then
+  elsif v_has_processing then
     v_status := 'processing';
-  elsif v_refunded_amount > 0 or v_order.refund_status = 'completed' then
+  elsif v_refunded_amount > 0 then
     -- A completed partial or legacy refund state remains a payout hold until
     -- the seller-side allocation has been reconciled, even when another refund failed.
     v_status := 'completed';
-  elsif v_has_failed or v_order.refund_status = 'failed' then
+  elsif v_has_failed then
     v_status := 'failed';
   else
     v_status := 'processing';
