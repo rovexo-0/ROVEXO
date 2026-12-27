@@ -50,7 +50,7 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(payouts).toContain("Payout is blocked by an active refund or dispute hold.");
     expect(escrow).toContain('.in("refund_type", ["partial", "full"])');
     expect(escrow).toContain("completed_refund_requires_seller_ledger_reconciliation");
-    expect(migration).toContain("Persist the hold even if a payout claim exists.");
+    expect(migration).toContain("Persist the hold even if a payout claim or uncommitted Stripe transfer");
     expect(payouts).toContain("p_force: input.force ?? false");
     expect(migration).toContain("function public.complete_seller_payout");
     expect(migration).toContain("payout_claim_token is null");
@@ -88,7 +88,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(refundSales).toContain("rovexo-sale-refund-reversal-");
     expect(refundSales).toContain("const sellerAmount = roundMoney(Number(saleTx.amount))");
     expect(refundSales).toContain("saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id");
-    expect(refundSales).toContain("recover it with the same persistent Stripe idempotency key");
+    expect(refundSales).toContain("recover it with the same persistent");
+    expect(refundSales).toContain("Stripe idempotency key.");
     expect(refundSales).toContain("release in-flight seller payout claim for refund");
     expect(migration).toContain("In-flight Stripe payout must be fully reversed before seller refund");
   });
