@@ -98,7 +98,19 @@ async function hasBlockingRefund(order: OrderRow): Promise<boolean> {
   if (error) {
     throw new Error(`Unable to verify refund state before payout: ${error.message}`);
   }
-  return Array.isArray(data) && data.length > 0;
+  if (Array.isArray(data) && data.length > 0) return true;
+
+  const { data: stripeRefunds, error: stripeRefundError } = await commerce
+    .from("stripe_refund_state")
+    .select("stripe_refund_id")
+    .eq("order_id", order.id)
+    .in("status", ["pending", "processing", "completed"])
+    .limit(1);
+
+  if (stripeRefundError) {
+    throw new Error(`Unable to verify per-refund Stripe state before payout: ${stripeRefundError.message}`);
+  }
+  return Array.isArray(stripeRefunds) && stripeRefunds.length > 0;
 }
 
 /**
