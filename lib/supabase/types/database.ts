@@ -4360,6 +4360,7 @@ export type Database = {
           status?: string
           stripe_event_created_at?: string
           stripe_event_id?: string
+          is_legacy?: boolean
           created_at?: string
           updated_at?: string
         }
