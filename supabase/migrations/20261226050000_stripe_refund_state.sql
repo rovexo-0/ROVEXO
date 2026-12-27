@@ -234,6 +234,19 @@ begin
          refund_last_updated = now()
    where id = p_order_id;
 
+  if v_status in ('processing', 'completed') or v_refunded_amount > 0 then
+    -- Persist the seller payout hold in the same transaction as refund state
+    -- and order aggregate updates. Payout claim/complete RPCs also recheck the
+    -- refund projection to close the external-transfer race window.
+    update public.wallet_transactions
+       set payout_hold = true,
+           payout_available_at = null
+     where user_id = v_order.seller_id
+       and order_number = v_order.order_number
+       and type = 'sale'
+       and status <> 'refunded';
+  end if;
+
   return query
     select
       v_status,
