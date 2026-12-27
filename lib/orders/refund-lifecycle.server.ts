@@ -148,6 +148,134 @@ export async function syncOrderRefundFromStripe(input: {
   amount: number;
   stripeStatus?: string | null;
   failureReason?: string | null;
+  stripeEventId: string;
+  stripeEventCreatedAt: string;
+  cumulativeRefundedAmount?: number | null;
+}): Promise<void> {
+  const admin = createAdminClient();
+  const { data: order, error: orderError } = await admin
+    .from("orders")
+    .select("id, order_number, buyer_id, seller_id, total, stripe_refund_id, refund_status")
+    .eq("stripe_payment_intent_id", input.paymentIntentId)
+    .maybeSingle();
+
+  if (orderError) {
+    throw new Error(`Unable to locate order for Stripe refund: ${orderError.message}`);
+  }
+  if (!order) return;
+
+  const nextStatus = mapStripeRefundStatus(input.stripeStatus);
+  const persistedStatus =
+    nextStatus === "completed" ? "completed" : nextStatus === "failed" ? "failed" : "processing";
+  const individualRefundType =
+    Number(input.amount) >= Number(order.total) - 0.01 ? "full" : "partial";
+
+  const { data: refundStateRows, error: refundStateError } = await admin.rpc(
+    "sync_stripe_refund_state_atomic",
+    {
+      p_stripe_refund_id: input.refundId,
+      p_order_id: order.id,
+      p_buyer_id: order.buyer_id,
+      p_seller_id: order.seller_id,
+      p_refund_type: individualRefundType,
+      p_amount: Number(input.amount),
+      p_status: persistedStatus,
+      p_stripe_event_id: input.stripeEventId,
+      p_stripe_event_created_at: input.stripeEventCreatedAt,
+      p_cumulative_refunded_amount: input.cumulativeRefundedAmount ?? null,
+    },
+  );
+
+  if (refundStateError) {
+    throw new Error(`Unable to reconcile Stripe refund state: ${refundStateError.message}`);
+  }
+
+  const refundState = Array.isArray(refundStateRows) ? refundStateRows[0] : refundStateRows;
+  if (!refundState) {
+    throw new Error("Stripe refund reconciliation returned no aggregate state.");
+  }
+
+  const aggregateStatus = refundState.order_refund_status as OrderRefundStatus;
+  const aggregateRefundedAmount = Number(refundState.order_refunded_amount ?? 0);
+  const isFullRefund = refundState.is_fully_refunded === true;
+  const currentRefundStatus = refundState.current_refund_status as string | null;
+
+  // Preserve an immutable per-refund ledger row once Stripe confirms that
+  // individual refund. The mutable Stripe state projection handles pending /
+  // failed transitions and out-of-order event reconciliation.
+  if (currentRefundStatus === "completed") {
+    await CommerceEngine.recordRefundEvent({
+      orderId: order.id,
+      buyerId: order.buyer_id,
+      sellerId: order.seller_id,
+      refundType: individualRefundType,
+      amount: Number(input.amount),
+      stripeRefundId: input.refundId,
+      status: "completed",
+      reason: input.failureReason ?? null,
+      correlationId: input.refundId,
+    });
+  }
+
+  if (isFullRefund) {
+    // A cumulative charge.refunded event can complete an order refund made
+    // from several partial Stripe refunds. Reverse seller proceeds once the
+    // aggregate confirmed amount covers the order total.
+    const { data: sale, error: saleError } = await admin
+      .from("wallet_transactions")
+      .select("status")
+      .eq("user_id", order.seller_id)
+      .eq("order_number", order.order_number)
+      .eq("type", "sale")
+      .maybeSingle();
+
+    if (saleError) {
+      throw new Error(`Unable to verify seller sale before full refund: ${saleError.message}`);
+    }
+
+    if (sale?.status !== "refunded") {
+      await CommerceEngine.refundSeller({
+        orderId: order.id,
+        sellerId: order.seller_id,
+        buyerId: order.buyer_id,
+        refundType: "full",
+        amount: aggregateRefundedAmount,
+        stripeRefundId: input.refundId,
+        reason: "stripe_refund_completed",
+        correlationId: input.stripeEventId,
+      });
+    }
+  } else if (aggregateStatus === "failed" && aggregateRefundedAmount <= 0) {
+    // A failed-only refund can release the seller hold, but releaseHoldForClaim
+    // still checks other open claims and all other refund IDs before unblocking.
+    await CommerceEngine.releaseHoldForClaim({
+      orderId: order.id,
+      correlationId: input.stripeEventId,
+    });
+  } else {
+    await holdSellerSaleForRefund(order.order_number, order.seller_id);
+    await CommerceEngine.holdForClaim({
+      orderId: order.id,
+      reason:
+        aggregateRefundedAmount > 0
+          ? "partial_refund_requires_seller_allocation_review"
+          : "stripe_refund_not_completed",
+      claimType: aggregateRefundedAmount > 0 ? "partial_refund" : "refund_pending",
+      correlationId: input.stripeEventId,
+    });
+  }
+
+  const lifecycleStripeStatus =
+    aggregateStatus === "completed" ? "succeeded" : aggregateStatus === "failed" ? "failed" : "pending";
+
+  await applyOrderRefundLifecycle({
+    orderId: order.id,
+    refundId: input.refundId,
+    amount: aggregateRefundedAmount,
+    stripeStatus: lifecycleStripeStatus,
+    failureReason: input.failureReason,
+    notify: true,
+  });
 }): Promise<void> {
   const admin = createAdminClient();
   const { data: order } = await admin
