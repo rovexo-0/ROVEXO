@@ -33,6 +33,8 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(migration).toContain("function public.claim_seller_payout");
     expect(migration).toContain("payout_attempt_key = coalesce");
     expect(migration).toContain("add column if not exists payout_transfer_id text");
+    expect(migration).toContain("Duplicate seller payout attempt keys exist");
+    expect(migration).toContain("wallet_transactions_payout_attempt_key_unique");
     expect(migration).toContain("payout_attempt_key = coalesce");
     expect(migration).toContain("payout_attempt_key = p_attempt_key");
     expect(migration).toContain("function public.record_seller_payout_transfer_attempt");
