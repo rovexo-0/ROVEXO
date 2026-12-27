@@ -23,7 +23,7 @@ create index if not exists stripe_refund_state_order_status_idx
 
 -- Preserve pre-migration order refund holds. Rows without a Stripe refund ID
 -- receive a synthetic legacy key and remain blocked until manually reconciled.
-do $
+do $$
 begin
   if exists (
     select stripe_refund_id
@@ -36,7 +36,7 @@ begin
     raise exception 'Duplicate legacy order Stripe refund IDs exist; reconcile orders before refund-state backfill';
   end if;
 end;
-$;
+$$;
 
 insert into public.stripe_refund_state (
   stripe_refund_id, order_id, buyer_id, seller_id, refund_type,
@@ -114,6 +114,14 @@ begin
 
   if not found then
     raise exception 'Refund order ownership does not match';
+  end if;
+
+  if round(p_amount, 2) > v_order.total + 0.01
+     or (
+       p_cumulative_refunded_amount is not null
+       and p_cumulative_refunded_amount > v_order.total + 0.01
+     ) then
+    raise exception 'Stripe refund amount exceeds the order total';
   end if;
 
   select * into v_existing
