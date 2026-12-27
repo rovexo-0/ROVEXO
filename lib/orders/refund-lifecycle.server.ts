@@ -46,7 +46,7 @@ export async function applyOrderRefundLifecycle(input: ApplyRefundLifecycleInput
   const reference = formatRefundReference(input.refundId);
   const estimatedArrival = estimateRefundArrival(now);
 
-  const { data: existing } = await admin
+  const { data: existing, error: existingError } = await admin
     .from("orders")
     .select(
       "id, order_number, buyer_id, seller_id, refund_status, refund_created_at, stripe_refund_id, total",
@@ -54,6 +54,9 @@ export async function applyOrderRefundLifecycle(input: ApplyRefundLifecycleInput
     .eq("id", input.orderId)
     .maybeSingle();
 
+  if (existingError) {
+    throw new Error(`Unable to load order refund lifecycle: ${existingError.message}`);
+  }
   if (!existing) {
     return "failed";
   }
@@ -62,7 +65,7 @@ export async function applyOrderRefundLifecycle(input: ApplyRefundLifecycleInput
   const createdAt = existing.refund_created_at ?? now;
   const completedAt = mappedStatus === "completed" ? now : null;
 
-  await admin
+  const { error: updateError } = await admin
     .from("orders")
     .update({
       stripe_refund_id: input.refundId,
@@ -78,6 +81,10 @@ export async function applyOrderRefundLifecycle(input: ApplyRefundLifecycleInput
       refund_last_updated: now,
     })
     .eq("id", input.orderId);
+
+  if (updateError) {
+    throw new Error(`Unable to persist order refund lifecycle: ${updateError.message}`);
+  }
 
   if (input.notify === false) {
     return mappedStatus;
