@@ -50,7 +50,15 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(payouts).toContain("Payout is blocked by an active refund or dispute hold.");
     expect(escrow).toContain('.in("refund_type", ["partial", "full"])');
     expect(escrow).toContain("completed_refund_requires_seller_ledger_reconciliation");
-    expect(migration).toContain("Persist the hold even if a payout claim or uncommitted Stripe transfer");
+    // Verify the SQL transition itself: a pending sale is put on hold and
+    // removed from payout eligibility even while a claim/transfer attempt exists.
+    const refundHoldFunction = migration.slice(
+      migration.indexOf("create or replace function public.hold_seller_sale_for_refund"),
+    );
+    expect(refundHoldFunction).toContain("v_sale.status = 'pending' and v_sale.stripe_transfer_id is null");
+    expect(refundHoldFunction).toContain("set payout_available_at = null");
+    expect(refundHoldFunction).toContain("payout_hold = true");
+    expect(refundHoldFunction).toContain("where id = v_sale.id");
     expect(payouts).toContain("p_force: input.force ?? false");
     expect(migration).toContain("function public.complete_seller_payout");
     expect(migration).toContain("payout_claim_token is null");
@@ -88,8 +96,14 @@ describe("wallet and Stripe Connect financial safety", () => {
     expect(refundSales).toContain("rovexo-sale-refund-reversal-");
     expect(refundSales).toContain("const sellerAmount = roundMoney(Number(saleTx.amount))");
     expect(refundSales).toContain("saleTx.stripe_transfer_id ?? saleTx.payout_transfer_id");
-    expect(refundSales).toContain("recover it with the same persistent");
-    expect(refundSales).toContain("Stripe idempotency key.");
+    // Recover a lost transfer ID by replaying the original Stripe create call
+    // with the durable attempt key, then persist the recovered ID before reversal.
+    expect(refundSales).toContain("if (!externalTransferId && saleTx.status === \"pending\" && saleTx.payout_attempt_key)");
+    expect(refundSales).toContain("stripe.transfers.create(");
+    expect(refundSales).toContain("{ idempotencyKey: saleTx.payout_attempt_key }");
+    expect(refundSales).toContain('"record_seller_payout_transfer_attempt"');
+    expect(refundSales).toContain("p_attempt_key: saleTx.payout_attempt_key");
+    expect(refundSales).toContain("Unable to persist recovered Stripe payout ID; seller refund remains blocked.");
     expect(refundSales).toContain("release in-flight seller payout claim for refund");
     expect(migration).toContain("In-flight Stripe payout must be fully reversed before seller refund");
   });
