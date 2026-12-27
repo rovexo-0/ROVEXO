@@ -43,6 +43,14 @@ describe("Stripe refund and seller escrow safety", () => {
     expect(refundStateMigration).toContain("refund_status = v_status");
   });
 
+  it("backfills legacy refund holds without allowing old events to clear them", () => {
+    expect(refundStateMigration).toContain("legacy-order-");
+    expect(refundStateMigration).toContain("is_legacy boolean not null default false");
+    expect(refundStateMigration).toContain("v_existing.is_legacy");
+    expect(refundStateMigration).toContain("not v_existing.is_legacy");
+    expect(refundStateMigration).toContain("v_existing.status not in ('completed', 'failed')");
+  });
+
   it("passes individual refund amounts and separate cumulative charge totals", () => {
     expect(webhookHandler).toContain("stripeEventId: event.id");
     expect(webhookHandler).toContain("stripeEventCreatedAt: new Date(event.created * 1000).toISOString()");
